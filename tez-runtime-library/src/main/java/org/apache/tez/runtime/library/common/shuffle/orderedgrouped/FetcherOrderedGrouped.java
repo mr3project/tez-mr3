@@ -467,7 +467,7 @@ public class FetcherOrderedGrouped extends Fetcher<MapOutput> {
       if (fetcherConfigCommon.compositeFetch) {
         // Multiple partitions are fetched
         partitionCount = input.readInt();
-        sharedMapId = ShuffleHeader.readMapId(input);
+        sharedMapId = ShuffleHeader.readMapId(input, mapIdBytes);
       }
       ArrayList<MapOutputStat> mapOutputStats = new ArrayList<>(partitionCount);
       for (int mapOutputIndex = 0; mapOutputIndex < partitionCount; mapOutputIndex++) {

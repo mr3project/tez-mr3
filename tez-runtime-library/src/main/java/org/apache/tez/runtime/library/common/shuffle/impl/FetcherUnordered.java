@@ -678,7 +678,7 @@ public class FetcherUnordered extends Fetcher<FetchedInput> {
       if (fetcherConfigCommon.compositeFetch) {
         // multiple partitions are fetched
         partitionCount = input.readInt();
-        sharedMapId = ShuffleHeader.readMapId(input);
+        sharedMapId = ShuffleHeader.readMapId(input, mapIdBytes);
       }
 
       // read the second part - ShuffleHeader[]

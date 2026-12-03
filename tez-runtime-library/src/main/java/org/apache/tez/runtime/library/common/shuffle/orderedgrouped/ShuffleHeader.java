@@ -42,9 +42,9 @@ public class ShuffleHeader implements Writable {
   public static final String DEFAULT_HTTP_HEADER_VERSION = "1.0.0";
 
   /**
-   * The longest possible length of task attempt id that we will accept.
+   * The maximum encoded map ID length in bytes.
    */
-  private static final int MAX_ID_LENGTH = 1000;
+  public static final int MAX_ID_LENGTH = 100;
 
   String mapId;
   long uncompressedLength;
@@ -125,15 +125,14 @@ public class ShuffleHeader implements Writable {
     }
   }
 
-  public static String readMapId(DataInput in) throws IOException {
+  public static String readMapId(DataInput in, byte[] mapIdBytes) throws IOException {
     int length = in.readInt();  // Cf. WritableUtils.readStringSafely() calls readVInt()
     if (length < 0 || length > MAX_ID_LENGTH) {
       throw new IllegalArgumentException("Encoded byte size for String was " + length +
                                          ", which is outside of 0.." + MAX_ID_LENGTH + " range.");
     }
-    byte [] bytes = new byte[length];
-    in.readFully(bytes, 0, length);
-    return new String(bytes, StandardCharsets.UTF_8);   // MR3 shuffle mapIds are ASCII-only
+    in.readFully(mapIdBytes, 0, length);
+    return new String(mapIdBytes, 0, length, StandardCharsets.UTF_8);   // MR3 shuffle mapIds are ASCII-only
   }
 
   public static ByteBuffer encodeMapId(String mapId) throws IOException {
