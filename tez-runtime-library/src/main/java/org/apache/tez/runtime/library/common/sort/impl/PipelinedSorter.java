@@ -1799,19 +1799,17 @@ public final class PipelinedSorter {
     }
 
     public boolean hasNext() {
-      if (dirty || iter.hasNext()) {
-        Integer part;
-        if (dirty) {
-          part = iter.getPartition();
-        } else {
-          part = iter.peekPartition();
+      int prefix;
+      if (dirty) {
+        prefix = iter.getPartition();
+      } else {
+        SpanIterator next = iter.peek();
+        if (next == null) {
+          return false;
         }
-
-        if (part != null) {
-          return (part >>> (32 - partitionBits)) == partition;
-        }
+        prefix = next.getPartition();
       }
-      return false;
+      return (prefix >>> (32 - partitionBits)) == partition;
     }
 
     public void reset(int partition) {
@@ -2154,15 +2152,6 @@ public final class PipelinedSorter {
 
     public boolean hasNext() {
       return peek() != null;
-    }
-
-    public Integer peekPartition() {
-      if (!hasNext()) {
-        return null;
-      } else {
-        SpanIterator peek = peek();
-        return peek.getPartition();
-      }
     }
 
     public int getPartition() { return partition; }
