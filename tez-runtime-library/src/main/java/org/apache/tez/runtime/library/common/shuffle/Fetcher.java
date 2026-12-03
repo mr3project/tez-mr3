@@ -26,6 +26,7 @@ import org.apache.tez.runtime.api.FetcherConfigCommon;
 import org.apache.tez.runtime.api.TaskContext;
 import org.apache.tez.runtime.library.common.CompositeInputAttemptIdentifier;
 import org.apache.tez.runtime.library.common.InputAttemptIdentifier;
+import org.apache.tez.runtime.library.common.shuffle.orderedgrouped.ShuffleHeader;
 
 import java.io.DataInputStream;
 import java.util.HashMap;
@@ -59,6 +60,7 @@ public abstract class Fetcher<T extends ShuffleInput> implements Callable<FetchR
   protected final Long shuffleClientId;
 
   public final int attempt;   // speculative fetching attempt: 0, 1, 2, ...
+  protected final byte[] mapIdBytes;
 
   //
   // fields set during the execution of call()
@@ -205,6 +207,7 @@ public abstract class Fetcher<T extends ShuffleInput> implements Callable<FetchR
     this.shuffleClientId = pendingInputsSeq.getShuffleClientId();
 
     this.attempt = attempt;
+    this.mapIdBytes = new byte[ShuffleHeader.MAX_MR3_MAP_ID_LENGTH];
 
     this.pathToAttemptMap = new HashMap<ShuffleServer.PathPartition, InputAttemptIdentifier>();
   }

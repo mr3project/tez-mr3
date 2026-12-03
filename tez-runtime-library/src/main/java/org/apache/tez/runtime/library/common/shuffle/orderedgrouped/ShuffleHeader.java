@@ -41,10 +41,9 @@ public class ShuffleHeader implements Writable {
   public static final String HTTP_HEADER_VERSION = "version";
   public static final String DEFAULT_HTTP_HEADER_VERSION = "1.0.0";
 
-  /**
-   * The longest possible length of task attempt id that we will accept.
-   */
-  private static final int MAX_ID_LENGTH = 1000;
+  /** Maximum encoded map ID length in bytes for MR3 shuffle. */
+  public static final int MAX_MR3_MAP_ID_LENGTH = 128;
+  private static final int MAX_HADOOP_MAP_ID_LENGTH = 256;
 
   String mapId;
   long uncompressedLength;
@@ -96,7 +95,7 @@ public class ShuffleHeader implements Writable {
   public void readFields(DataInput in) throws IOException {
     assert !compositeFetch;
     // ShuffleHeader created by Hadoop shuffle service
-    mapId = WritableUtils.readStringSafely(in, MAX_ID_LENGTH);
+    mapId = WritableUtils.readStringSafely(in, MAX_HADOOP_MAP_ID_LENGTH);
     compressedLength = WritableUtils.readVLong(in);
     uncompressedLength = WritableUtils.readVLong(in);
     forReduce = WritableUtils.readVInt(in);
@@ -125,15 +124,14 @@ public class ShuffleHeader implements Writable {
     }
   }
 
-  public static String readMapId(DataInput in) throws IOException {
+  public static String readMapId(DataInput in, byte[] mapIdBytes) throws IOException {
     int length = in.readInt();  // Cf. WritableUtils.readStringSafely() calls readVInt()
-    if (length < 0 || length > MAX_ID_LENGTH) {
+    if (length < 0 || length > MAX_MR3_MAP_ID_LENGTH) {
       throw new IllegalArgumentException("Encoded byte size for String was " + length +
-                                         ", which is outside of 0.." + MAX_ID_LENGTH + " range.");
+                                         ", which is outside of 0.." + MAX_MR3_MAP_ID_LENGTH + " range.");
     }
-    byte [] bytes = new byte[length];
-    in.readFully(bytes, 0, length);
-    return new String(bytes, StandardCharsets.UTF_8);   // MR3 shuffle mapIds are ASCII-only
+    in.readFully(mapIdBytes, 0, length);
+    return new String(mapIdBytes, 0, length, StandardCharsets.UTF_8);
   }
 
   public static ByteBuffer encodeMapId(String mapId) throws IOException {
