@@ -41,7 +41,6 @@ import java.net.InetSocketAddress;
 import java.net.URL;
 import java.nio.ByteBuffer;
 import java.nio.channels.ClosedChannelException;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -1062,8 +1061,7 @@ public class ShuffleHandler {
         if (mapOutputInfoMap.size() < mapOutputMetaInfoCacheSize) {
           mapOutputInfoMap.put(mapId, outputInfo);
         }
-        // MR3 shuffle mapIds are ASCII-only, so their UTF-8 size equals String.length().
-        contentLength += 4 + mapId.length();
+        contentLength += modifiedUtfWriteLength(mapId);
         for (int reduce = reduceRange.getFirst(); reduce <= reduceRange.getLast(); reduce++) {
           long partLength = outputInfo.getPartLength(reduce);
           // Expand: contentLength += (new ShuffleHeader(...)).compositePartitionWriteLength();
@@ -1077,6 +1075,22 @@ public class ShuffleHandler {
         }
       }
       return contentLength;
+    }
+
+    // Match writeUTF's length prefix and encoding of each UTF-16 code unit.
+    private static int modifiedUtfWriteLength(String value) {
+      int length = Short.BYTES;
+      for (int i = 0; i < value.length(); i++) {
+        char c = value.charAt(i);
+        if (c >= 0x0001 && c <= 0x007F) {
+          length++;
+        } else if (c <= 0x07FF) {
+          length += 2;
+        } else {
+          length += 3;
+        }
+      }
+      return length;
     }
 
     protected void setResponseHeaders(HttpResponse response, boolean keepAliveParam, long contentLength) {
@@ -1210,10 +1224,7 @@ public class ShuffleHandler {
       DataOutputBuffer dob = new DataOutputBuffer();
       // Indicate how many records are in this composite block, followed by the shared map id.
       dob.writeInt(reduceRange.getLast() - reduceRange.getFirst() + 1);
-      // MR3 shuffle mapIds are ASCII-only
-      byte[] mapIdBytes = mapId.getBytes(StandardCharsets.US_ASCII);
-      dob.writeInt(mapIdBytes.length);
-      dob.write(mapIdBytes);
+      dob.writeUTF(mapId);
       // DataOutputBuffer is reused below, so copy bytes before enqueuing async channel write.
       ChannelFuture writeFuture = ch.write(Unpooled.copiedBuffer(dob.getData(), 0, dob.getLength()));
       for (int reduce = reduceRange.getFirst(); reduce <= reduceRange.getLast(); reduce++) {
@@ -1303,8 +1314,7 @@ public class ShuffleHandler {
       ShuffleHeader header = new ShuffleHeader(message, -1, -1, -1, null);
       DataOutputBuffer out = new DataOutputBuffer();
       out.writeInt(1);
-      ByteBuffer mapIdBytes = ShuffleHeader.encodeMapId(message);
-      ShuffleHeader.writeMapId(out, mapIdBytes);
+      out.writeUTF(message);
       header.writeCompositePartition(out);
 
       sendError(ctx, wrappedBuffer(out.getData(), 0, out.getLength()), fullResponse);

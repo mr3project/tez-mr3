@@ -21,7 +21,6 @@ import java.io.DataInput;
 import java.io.DataOutput;
 import java.io.IOException;
 import java.nio.ByteBuffer;
-import java.nio.charset.StandardCharsets;
 
 import org.apache.hadoop.io.Text;
 import org.apache.hadoop.io.Writable;
@@ -123,17 +122,6 @@ public class ShuffleHeader implements Writable {
       int eofPos = in.readInt();
       tezOffsetRecord = new TezOffsetRecord(maxKeyLen, maxValLen, firstKeyOffset, firstValOffset, eofPos);
     }
-  }
-
-  public static String readMapId(DataInput in) throws IOException {
-    int length = in.readInt();  // Cf. WritableUtils.readStringSafely() calls readVInt()
-    if (length < 0 || length > MAX_ID_LENGTH) {
-      throw new IllegalArgumentException("Encoded byte size for String was " + length +
-                                         ", which is outside of 0.." + MAX_ID_LENGTH + " range.");
-    }
-    byte [] bytes = new byte[length];
-    in.readFully(bytes, 0, length);
-    return new String(bytes, StandardCharsets.UTF_8);   // MR3 shuffle mapIds are ASCII-only
   }
 
   public static ByteBuffer encodeMapId(String mapId) throws IOException {
