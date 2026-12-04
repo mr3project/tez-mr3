@@ -46,6 +46,18 @@ public class ConcatenatedMergedKeyValueInput extends MergedLogicalInput implemen
   public class ConcatenatedMergedKeyValueReader extends KeyValueReaderEdge {
     private int currentReaderIndex = 0;
     private KeyValueReaderEdge currentReader;
+    private boolean bufferReturnsEnabled;
+
+    @Override
+    public void enableBufferReturns() {
+      assert currentReader == null;
+      bufferReturnsEnabled = true;
+    }
+
+    @Override
+    public BufferLease getCurrentBufferLease() {
+      return currentReader.getCurrentBufferLease();
+    }
 
     @Override
     public boolean next() throws IOException {
@@ -56,12 +68,7 @@ public class ConcatenatedMergedKeyValueInput extends MergedLogicalInput implemen
           return false;
         }
         try {
-          Reader reader = getInputs().get(currentReaderIndex).getReader();
-          if (!(reader instanceof KeyValueReaderEdge)) {
-            throw new TezUncheckedException("Expected KeyValueReaderEdge. "
-                + "Got: " + reader.getClass().getName());
-          }
-          currentReader = (KeyValueReaderEdge) reader;
+          openNextReader();
           currentReaderIndex++;
         } catch (Exception e) {
           // An InterruptedException is not expected here since this works off of
@@ -92,15 +99,23 @@ public class ConcatenatedMergedKeyValueInput extends MergedLogicalInput implemen
         KeyValueReaderEdge.ThrowingBiConsumer<BytesWritable, BytesWritable> consumer) throws Exception {
       long consumedRecords = 0;
       for (; currentReaderIndex < getInputs().size(); currentReaderIndex++) {
-        Reader reader = getInputs().get(currentReaderIndex).getReader();
-        if (!(reader instanceof KeyValueReaderEdge)) {
-          throw new TezUncheckedException("Expected KeyValueReaderEdge. Got: " + reader.getClass().getName());
-        }
-        consumedRecords += ((KeyValueReaderEdge) reader).consumeAll(setupForEachReader, consumer);
+        openNextReader();
+        consumedRecords += currentReader.consumeAll(setupForEachReader, consumer);
       }
       hasCompletedProcessing();
       completedProcessing = true;
       return consumedRecords;
+    }
+
+    private void openNextReader() throws Exception {
+      Reader reader = getInputs().get(currentReaderIndex).getReader();
+      if (!(reader instanceof KeyValueReaderEdge edgeReader)) {
+        throw new TezUncheckedException("Expected KeyValueReaderEdge. Got: " + reader.getClass().getName());
+      }
+      if (bufferReturnsEnabled) {
+        edgeReader.enableBufferReturns();
+      }
+      currentReader = edgeReader;
     }
 
     public float getProgress() throws IOException, InterruptedException {

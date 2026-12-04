@@ -33,6 +33,7 @@ import org.apache.tez.runtime.library.common.shuffle.FetchedInput;
 import org.apache.tez.runtime.library.common.shuffle.FetchedInputAllocator;
 import org.apache.tez.runtime.library.common.shuffle.FetchedInputCallback;
 import org.apache.tez.runtime.library.common.shuffle.MemoryFetchedInput;
+import org.apache.tez.runtime.library.common.shuffle.MemoryFetchedInputManager;
 
 /**
  * Usage: Create instance, setInitialMemoryAvailable(long), configureAndStart()
@@ -45,6 +46,7 @@ public class SimpleFetchedInputAllocator implements FetchedInputAllocator, Fetch
   private final Configuration conf;
 
   private final TezTaskOutputFiles fileNameAllocator;
+  private final MemoryFetchedInputManager memoryFetchedInputManager;
 
   private final long memoryLimitBytes;
   private final long maxSingleMemoryShuffleBytes;
@@ -65,11 +67,13 @@ public class SimpleFetchedInputAllocator implements FetchedInputAllocator, Fetch
                                      long totalTaskMemoryBytes,
                                      long assignedMemoryBytes,
                                      String containerId, int vertexId,
-                                     boolean compositeFetch) {
+                                     boolean compositeFetch,
+                                     MemoryFetchedInputManager memoryFetchedInputManager) {
     this.srcNameTrimmed = srcNameTrimmed;
     this.conf = conf;    
     this.fileNameAllocator = new TezTaskOutputFiles(
         conf, uniqueIdentifierForOutputFiles, dagID, containerId, vertexId, compositeFetch);
+    this.memoryFetchedInputManager = memoryFetchedInputManager;
 
     this.memoryLimitBytes = assignedMemoryBytes;
 
@@ -193,7 +197,8 @@ public class SimpleFetchedInputAllocator implements FetchedInputAllocator, Fetch
     assert actualSize <= Integer.MAX_VALUE;
     if (!checkFreeMemory || hasFreeMemoryForSize(actualSize)) {
       try {
-        MemoryFetchedInput result = new MemoryFetchedInput(actualSize, inputAttemptIdentifier, this);
+        MemoryFetchedInput result = new MemoryFetchedInput(
+            actualSize, inputAttemptIdentifier, this, memoryFetchedInputManager);
         this.usedMemoryBytes.addAndGet(actualSize);
         if (LOG.isDebugEnabled()) {
           LOG.debug("Created MemoryFetchedInput: {}, {}", this.usedMemoryBytes.get(), actualSize);

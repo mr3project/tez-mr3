@@ -122,7 +122,7 @@ public class UnorderedKVInput extends AbstractLogicalInput implements LogicalInp
       ////// Initial configuration
       memoryUpdateCallbackHandler.validateUpdateReceived();
 
-      Object shuffleServer = getContext().peekShuffleServer();
+      ShuffleServer shuffleServer = (ShuffleServer) getContext().peekShuffleServer();
       CompressionProvider codec = ShuffleServer.getCompressionProvider(shuffleServer);
 
       boolean ifileReadAhead = conf.getBoolean(TezRuntimeConfiguration.TEZ_RUNTIME_IFILE_READAHEAD,
@@ -144,7 +144,7 @@ public class UnorderedKVInput extends AbstractLogicalInput implements LogicalInp
           inputContext.getTotalMemoryAvailableToTask(),
           assignedMemoryBytes,
           inputContext.getExecutionContext().getEnvContainerId(),
-          inputContext.getTaskVertexIndex(), compositeFetch);
+          inputContext.getTaskVertexIndex(), compositeFetch, shuffleServer.getMemoryFetchedInputManager());
 
       // UnorderedKVInput
       LOG.info("{} SimpleFetchedInputAllocator for {}: assignedMemoryBytes={}",
@@ -232,15 +232,21 @@ public class UnorderedKVInput extends AbstractLogicalInput implements LogicalInp
 
   @Override
   public synchronized List<Event> close() throws Exception {
+    try {
+      if (this.shuffleManager != null) {
+        this.shuffleManager.shutdown();
+      }
+    } finally {
+      if (this.kvReader != null) {
+        this.kvReader.discardCurrentMemoryInput();
+      }
+    }
+
+    isClosed = true;
+
     if (this.inputEventHandler != null) {
       this.inputEventHandler.logProgress(true);
     }
-
-    if (this.shuffleManager != null) {
-      this.shuffleManager.shutdown();
-    }
-    
-    isClosed = true;
 
     return null;
   }

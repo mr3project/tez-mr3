@@ -35,6 +35,7 @@ import org.apache.tez.runtime.library.common.shuffle.orderedgrouped.InMemoryRead
 import org.apache.tez.runtime.library.common.sort.impl.IFile;
 import org.apache.tez.runtime.library.common.shuffle.FetchedInput;
 import org.apache.tez.runtime.library.common.shuffle.MemoryFetchedInput;
+import org.apache.tez.runtime.library.common.shuffle.MemoryFetchedInputManager;
 
 public class UnorderedKVReader extends KeyValueReaderEdge {
 
@@ -54,6 +55,7 @@ public class UnorderedKVReader extends KeyValueReaderEdge {
   
   private FetchedInput currentFetchedInput;
   private IFile.KeyValueReaderBytesWritable currentReader;
+  private boolean bufferReturnsEnabled;
   
   private long numRecordsRead = 0;
 
@@ -112,6 +114,17 @@ public class UnorderedKVReader extends KeyValueReaderEdge {
   }
 
   @Override
+  public void enableBufferReturns() {
+    assert currentFetchedInput == null && numRecordsRead == 0L && !completedProcessing;
+    bufferReturnsEnabled = true;
+  }
+
+  @Override
+  public BufferLease getCurrentBufferLease() {
+    return hasCurrentMemoryInput() ? ((MemoryFetchedInput) currentFetchedInput).getBufferLease() : null;
+  }
+
+  @Override
   public long consumeAll(
       Runnable setupForEachReader,
       KeyValueReaderEdge.ThrowingBiConsumer<BytesWritable, BytesWritable> consumer) throws Exception {
@@ -157,14 +170,8 @@ public class UnorderedKVReader extends KeyValueReaderEdge {
    * @throws IOException
    */
   private boolean moveToNextInput() throws IOException {
-    if (currentReader != null) {  // Close the current reader.
-      currentReader.close();
-      /**
-       * clear reader explicitly. Otherwise this could point to stale reference when next() is
-       * called and end up throwing EOF exception from IFIle. Ref: TEZ-2348
-       */
-      currentReader = null;
-      currentFetchedInput.free();
+    if (currentReader != null) {
+      closeCurrentInput(true);
     }
     try {
       currentFetchedInput = shuffleManager.getNextInput();
@@ -182,12 +189,49 @@ public class UnorderedKVReader extends KeyValueReaderEdge {
     }
   }
 
+  public void discardCurrentMemoryInput() throws IOException {
+    if (hasCurrentMemoryInput()) {
+      closeCurrentInput(false);
+    }
+  }
+
+  private boolean hasCurrentMemoryInput() {
+    return currentFetchedInput != null && currentFetchedInput.getType() == ShuffleClient.Type.MEMORY;
+  }
+
+  private void closeCurrentInput(boolean fullyConsumed) throws IOException {
+    BufferLease lease = getCurrentBufferLease();
+    boolean freed = false;
+    try {
+      if (currentReader != null) {
+        currentReader.close();
+      }
+      currentFetchedInput.free();
+      freed = true;
+    } finally {
+      // Clear the closed reader so a subsequent next() cannot read it again (TEZ-2348).
+      currentReader = null;
+      currentFetchedInput = null;
+      if (lease != null) {
+        if (freed && fullyConsumed) {
+          lease.release();
+        } else {
+          lease.discard();
+        }
+      }
+    }
+  }
+
   private IFile.KeyValueReaderBytesWritable openIFileReader(FetchedInput fetchedInput)
       throws IOException {
     if (fetchedInput.getType() == ShuffleClient.Type.MEMORY) {
       MemoryFetchedInput mfi = (MemoryFetchedInput) fetchedInput;
-      return new InMemoryReader(null, mfi.getInputAttemptIdentifier(),
+      InMemoryReader reader = new InMemoryReader(null, mfi.getInputAttemptIdentifier(),
           mfi.getBytes(), 0, (int) mfi.getSize(), 0, mfi.getTezOffsetRecord());
+      if (bufferReturnsEnabled) {
+        mfi.enableBufferReturns();
+      }
+      return reader;
     } else {
       return new IFile.Reader(fetchedInput.getInputStream(),
           fetchedInput.getSize(), codec, null, null,

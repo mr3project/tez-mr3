@@ -23,21 +23,27 @@ import java.io.OutputStream;
 
 import org.apache.hadoop.io.BoundedByteArrayOutputStream;
 import org.apache.tez.common.io.NonSyncByteArrayInputStream;
+import org.apache.tez.runtime.library.api.KeyValueReaderEdge.BufferLease;
 import org.apache.tez.runtime.library.common.InputAttemptIdentifier;
 
 import org.apache.tez.common.Preconditions;
 
 public class MemoryFetchedInput extends FetchedInput {
 
+  private final int actualSize;
+  private final MemoryFetchedInputManager manager;
   private byte[] byteArray;
+  private BufferLease bufferLease;
 
   // may throw OutOfMemoryError
   public MemoryFetchedInput(long actualSize,
       InputAttemptIdentifier inputAttemptIdentifier,
-      FetchedInputCallback callbackHandler) {
+      FetchedInputCallback callbackHandler, MemoryFetchedInputManager manager) {
     super(inputAttemptIdentifier, callbackHandler);
     assert actualSize <= Integer.MAX_VALUE;
-    this.byteArray = new byte[(int) actualSize];
+    this.actualSize = (int) actualSize;
+    this.manager = manager;
+    this.byteArray = manager.requestBytes(actualSize);
   }
 
   @Override
@@ -47,24 +53,31 @@ public class MemoryFetchedInput extends FetchedInput {
 
   @Override
   public long getSize() {
-    if (this.byteArray == null) {
-      return 0;
-    }
-    return this.byteArray.length;
+    return byteArray == null ? 0 : actualSize;
   }
 
   @Override
   public OutputStream getOutputStream() {
-    return new InMemoryBoundedByteArrayOutputStream(byteArray);
+    return new InMemoryBoundedByteArrayOutputStream(byteArray, actualSize);
   }
 
   @Override
   public InputStream getInputStream() {
-    return new NonSyncByteArrayInputStream(byteArray);
+    return new NonSyncByteArrayInputStream(byteArray, 0, actualSize);
   }
 
   public byte[] getBytes() {
     return byteArray;
+  }
+
+  // Only the reader creates the lease, before exposing the first record.
+  public void enableBufferReturns() {
+    assert isState(State.COMMITTED) && bufferLease == null;
+    bufferLease = new MemoryFetchedInputManager.Lease(manager, byteArray);
+  }
+
+  public BufferLease getBufferLease() {
+    return bufferLease;
   }
   
   @Override
@@ -79,8 +92,11 @@ public class MemoryFetchedInput extends FetchedInput {
   public void abort() {
     if (isState(State.PENDING)) {
       setState(State.ABORTED);
-      notifyFetchFailure();   // eventually calls allocator.cleanup()
-      this.byteArray = null;  // because this FetchedInput is never used again
+      try {
+        notifyFetchFailure();
+      } finally {
+        byteArray = null;
+      }
     }
   }
   
@@ -89,10 +105,13 @@ public class MemoryFetchedInput extends FetchedInput {
     Preconditions.checkState(isState(State.COMMITTED),
         "FetchedInput can only be freed after it is committed. If aborted, it is never added to completedInputs[].");
     setState(State.FREED);
-    notifyFreedResource();   // eventually calls allocator.cleanup()
-    // Set this to null AFTER notifyFreedResource() so that getSize()
-    // returns the correct size
-    this.byteArray = null;
+    try {
+      // The allocator reads getSize() to release the reservation.
+      notifyFreedResource();
+    } finally {
+      byteArray = null;
+      bufferLease = null;
+    }
   }
 
   @Override
@@ -104,8 +123,8 @@ public class MemoryFetchedInput extends FetchedInput {
   }
 
   private static class InMemoryBoundedByteArrayOutputStream extends BoundedByteArrayOutputStream {
-    InMemoryBoundedByteArrayOutputStream(byte[] array) {
-      super(array, 0, array.length);
+    InMemoryBoundedByteArrayOutputStream(byte[] array, int length) {
+      super(array, 0, length);
     }
   }
 }

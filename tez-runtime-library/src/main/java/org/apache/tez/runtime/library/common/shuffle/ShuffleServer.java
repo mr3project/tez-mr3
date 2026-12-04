@@ -72,6 +72,11 @@ public class ShuffleServer implements FetcherCallback {
 
   private static final Logger LOG = LoggerFactory.getLogger(ShuffleServer.class);
   private final boolean isDebugEnabled = LOG.isDebugEnabled();
+  private final MemoryFetchedInputManager memoryFetchedInputManager = new MemoryFetchedInputManager();
+
+  public MemoryFetchedInputManager getMemoryFetchedInputManager() {
+    return memoryFetchedInputManager;
+  }
 
   public static ShuffleServer createInstance(
       ProcessorContext context, Configuration conf) throws IOException {

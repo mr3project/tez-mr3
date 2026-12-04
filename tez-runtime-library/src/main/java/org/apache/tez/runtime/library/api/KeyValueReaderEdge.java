@@ -44,6 +44,35 @@ public abstract class KeyValueReaderEdge extends KeyValueReader implements Reade
   @Override
   public abstract BytesWritable getCurrentValue() throws IOException;
 
+  /**
+   * Enables returning fetched buffers for this consumer.
+   * Call immediately after obtaining the reader.
+   * By default, backing arrays remain immutable and callers may keep references to them.
+   * After opting in, callers must retain the current buffer's lease before letting its bytes
+   * outlive the current record.
+   */
+  public void enableBufferReturns() {
+  }
+
+  /**
+   * Returns the current record's fetched buffer lease.
+   * Returns null if buffer returns are disabled or the record has no in-memory fetched buffer.
+   * When a lease exists, the reader holds a reference while the record is current,
+   * including during consumeAll.
+   */
+  public BufferLease getCurrentBufferLease() {
+    return null;
+  }
+
+  public interface BufferLease {
+    void retain();
+
+    void release();
+
+    /** Releases this holder's reference and prevents the buffer from being returned. */
+    void discard();
+  }
+
   @FunctionalInterface
   public interface ThrowingBiConsumer<T, U> {
     void accept(T t, U u) throws Exception;
