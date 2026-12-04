@@ -1305,6 +1305,9 @@ public class ShuffleHandler {
       DataOutputBuffer out = new DataOutputBuffer();
       out.writeInt(1);
       ByteBuffer mapIdBytes = ShuffleHeader.encodeMapId(message);
+      if (mapIdBytes.limit() > ShuffleHeader.MAX_MR3_MAP_ID_LENGTH) {
+        mapIdBytes.limit(ShuffleHeader.MAX_MR3_MAP_ID_LENGTH);
+      }
       ShuffleHeader.writeMapId(out, mapIdBytes);
       header.writeCompositePartition(out);
 

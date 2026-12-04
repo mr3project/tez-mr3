@@ -207,7 +207,7 @@ public abstract class Fetcher<T extends ShuffleInput> implements Callable<FetchR
     this.shuffleClientId = pendingInputsSeq.getShuffleClientId();
 
     this.attempt = attempt;
-    this.mapIdBytes = new byte[ShuffleHeader.MAX_ID_LENGTH];
+    this.mapIdBytes = new byte[ShuffleHeader.MAX_MR3_MAP_ID_LENGTH];
 
     this.pathToAttemptMap = new HashMap<ShuffleServer.PathPartition, InputAttemptIdentifier>();
   }
