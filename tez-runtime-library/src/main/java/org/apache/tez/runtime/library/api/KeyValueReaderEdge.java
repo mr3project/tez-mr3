@@ -25,22 +25,22 @@ import org.apache.tez.runtime.api.ReaderEdge;
 
 public abstract class KeyValueReaderEdge extends KeyValueReader implements ReaderEdge {
   /**
-   * Returns the current key
+   * Returns the current key.
+   *
    * @return the current key
+   * @see #getCurrentBufferLease()
    */
-  // Invariant:
-  //   The backing byte[] array of BytesWritable is immutable, so the consumer may keep pointers to it.
   @Override
   public abstract BytesWritable getCurrentKey() throws IOException;
 
   /**
-   * Returns the current value
+   * Returns the current value.
+   *
    * @return the current value
+   * @see #getCurrentBufferLease()
    *
    * @throws IOException
    */
-  // Invariant:
-  //   The backing byte[] array of BytesWritable is immutable, so the consumer may keep pointers to it.
   @Override
   public abstract BytesWritable getCurrentValue() throws IOException;
 
@@ -80,8 +80,7 @@ public abstract class KeyValueReaderEdge extends KeyValueReader implements Reade
 
   // Contract: next() and consumeAll() are mutually exclusive and must not be mixed.
 
-  // Invariant:
-  //   The backing byte[] arrays of both BytesWritable arguments are immutable.
+  // The same buffer lease rules apply to each record passed to the consumer.
   public abstract long consumeAll(
       Runnable setupForEachReader,
       ThrowingBiConsumer<BytesWritable, BytesWritable> consumer) throws Exception;

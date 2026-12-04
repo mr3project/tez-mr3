@@ -37,6 +37,7 @@ import org.apache.tez.runtime.io.compress.CompressionResolver;
 import org.apache.tez.runtime.library.common.InputAttemptIdentifier;
 import org.apache.tez.runtime.library.common.shuffle.impl.FetcherUnordered;
 import org.apache.tez.runtime.library.common.shuffle.impl.ShuffleManager;
+import org.apache.tez.runtime.library.common.shuffle.impl.SimpleFetchedInputAllocator;
 import org.apache.tez.runtime.library.common.shuffle.orderedgrouped.FetcherOrderedGrouped;
 import org.apache.tez.runtime.library.common.shuffle.orderedgrouped.MapOutput;
 import org.apache.tez.runtime.library.common.shuffle.orderedgrouped.ShuffleScheduler;
@@ -198,6 +199,7 @@ public class ShuffleServer implements FetcherCallback {
 
   private static final int LAUNCH_LOOP_WAIT_PERIOD_MILLIS = 1000;
   private static final int CHECK_STUCK_FETCHER_PERIOD_MILLIS = 250;
+  private static final long FETCHED_INPUT_POOL_TRIM_PERIOD_NANOS = TimeUnit.SECONDS.toNanos(1);
 
   public ShuffleServer(
       ProcessorContext taskContext,
@@ -367,21 +369,32 @@ public class ShuffleServer implements FetcherCallback {
   private void call() throws InterruptedException {
     long initialMillis = System.currentTimeMillis();
     nextCheckStuckFetcherMillis = initialMillis + CHECK_STUCK_FETCHER_PERIOD_MILLIS;
+    long nextPoolTrimNanos = System.nanoTime() + FETCHED_INPUT_POOL_TRIM_PERIOD_NANOS;
     while (!isShutdown.get()) {
       lock.lock();
       try {
         updateLoopConditions();
+        long nanosUntilPoolTrim = nextPoolTrimNanos - System.nanoTime();
         while (!isShutdown.get() &&
                !shouldLaunchNewFetchers &&
                !existsFetcherToRetry &&
                !existsFetcherFromStuckToRecovered &&
                !existsFetcherFromStuckToSpeculative &&
-               !shouldCheckStuckFetcher) {
-          wakeLoop.await(LAUNCH_LOOP_WAIT_PERIOD_MILLIS, TimeUnit.MILLISECONDS);
+               !shouldCheckStuckFetcher &&
+               nanosUntilPoolTrim > 0) {
+          wakeLoop.awaitNanos(Math.min(TimeUnit.MILLISECONDS.toNanos(LAUNCH_LOOP_WAIT_PERIOD_MILLIS),
+              nanosUntilPoolTrim));
           updateLoopConditions();
+          nanosUntilPoolTrim = nextPoolTrimNanos - System.nanoTime();
         }
       } finally {
         lock.unlock();
+      }
+
+      long currentNanos = System.nanoTime();
+      if (currentNanos - nextPoolTrimNanos >= 0) {
+        memoryFetchedInputManager.trim();
+        nextPoolTrimNanos = currentNanos + FETCHED_INPUT_POOL_TRIM_PERIOD_NANOS;
       }
 
       if (isDebugEnabled) {
@@ -649,6 +662,11 @@ public class ShuffleServer implements FetcherCallback {
   public Long register(ShuffleClient<?> shuffleClient) {
     Long shuffleClientId = Long.valueOf(shuffleClientCount.getAndIncrement());
     synchronized (registerLock) {
+      if (shuffleClient instanceof ShuffleManager) {
+        long threshold = SimpleFetchedInputAllocator.getFreeMemoryLimit(
+            shuffleClient.conf, shuffleClient.inputContext.getTotalMemoryAvailableToTask());
+        memoryFetchedInputManager.registerInput(shuffleClientId, threshold);
+      }
       shuffleClients.put(shuffleClientId, shuffleClient);
     }
     LOG.info("Registered ShuffleClient for {}: {}, total={}", shuffleClient.getLogIdentifier(), shuffleClientId, shuffleClients.size());
@@ -681,6 +699,9 @@ public class ShuffleServer implements FetcherCallback {
     synchronized (registerLock) {
       ShuffleClient<?> old = shuffleClients.remove(shuffleClientId);
       assert old != null;
+      if (old instanceof ShuffleManager) {
+        memoryFetchedInputManager.unregisterInput(shuffleClientId);
+      }
     }
 
     LOG.info("Unregistered ShuffleClient: {}", shuffleClientId);
@@ -842,6 +863,7 @@ public class ShuffleServer implements FetcherCallback {
 
   public void shutdown() {
     if (!isShutdown.getAndSet(true)) {
+      memoryFetchedInputManager.close();
       wakeupLoop();
       // add()/remove() can be called while traversing (which is okay because DaemonTask is stopping)
       runningFetchers.forEach(fetcher -> { fetcher.shutdown(true); });

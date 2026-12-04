@@ -93,16 +93,7 @@ public class SimpleFetchedInputAllocator implements FetchedInputAllocator, Fetch
         TezRuntimeConfiguration.TEZ_RUNTIME_USE_FREE_MEMORY_FETCHED_INPUT,
         TezRuntimeConfiguration.TEZ_RUNTIME_USE_FREE_MEMORY_FETCHED_INPUT_DEFAULT);
     this.freeMemoryThreshold = totalTaskMemoryBytes;  // TODO: factor
-
-    final float freeMemoryFactor = conf.getFloat(
-        TezRuntimeConfiguration.TEZ_RUNTIME_FREE_MEMORY_FACTOR_FOR_FETCHED_INPUT,
-        TezRuntimeConfiguration.TEZ_RUNTIME_FREE_MEMORY_FACTOR_FOR_FETCHED_INPUT_DEFAULT);
-    if (freeMemoryFactor <= 0.0f) {
-      throw new IllegalArgumentException("Invalid value for "
-          + TezRuntimeConfiguration.TEZ_RUNTIME_FREE_MEMORY_FACTOR_FOR_FETCHED_INPUT + ": "
-          + freeMemoryFactor);
-    }
-    this.freeMemoryLimit = (long)(totalTaskMemoryBytes * freeMemoryFactor);
+    this.freeMemoryLimit = getFreeMemoryLimit(conf, totalTaskMemoryBytes);
 
     this.shuffleMemoryStreaming = conf.getBoolean(
         TezRuntimeConfiguration.TEZ_RUNTIME_SHUFFLE_UNORDERED_MEMORY_STREAMING,
@@ -112,6 +103,18 @@ public class SimpleFetchedInputAllocator implements FetchedInputAllocator, Fetch
       LOG.debug("{}: memoryLimit={}, maxSingleMemoryShuffle={}, freeMemoryLimit={}, shuffleMemoryStreaming={}",
           srcNameTrimmed, memoryLimitBytes, maxSingleMemoryShuffleBytes, freeMemoryLimit, shuffleMemoryStreaming);
     }
+  }
+
+  public static long getFreeMemoryLimit(Configuration conf, long totalTaskMemoryBytes) {
+    final float freeMemoryFactor = conf.getFloat(
+        TezRuntimeConfiguration.TEZ_RUNTIME_FREE_MEMORY_FACTOR_FOR_FETCHED_INPUT,
+        TezRuntimeConfiguration.TEZ_RUNTIME_FREE_MEMORY_FACTOR_FOR_FETCHED_INPUT_DEFAULT);
+    if (freeMemoryFactor <= 0.0f) {
+      throw new IllegalArgumentException("Invalid value for "
+          + TezRuntimeConfiguration.TEZ_RUNTIME_FREE_MEMORY_FACTOR_FOR_FETCHED_INPUT + ": "
+          + freeMemoryFactor);
+    }
+    return (long)(totalTaskMemoryBytes * freeMemoryFactor);
   }
 
   public static long getInitialMemoryReq(Configuration conf, long totalTaskMemoryBytes) {
@@ -132,7 +135,7 @@ public class SimpleFetchedInputAllocator implements FetchedInputAllocator, Fetch
   public synchronized FetchedInput allocate(long actualSize, long compressedSize,
       InputAttemptIdentifier inputAttemptIdentifier,
       boolean isFromShufflePayload, boolean isFetchFromLocal) throws IOException {
-    if (actualSize > Integer.MAX_VALUE || compressedSize > Integer.MAX_VALUE) {
+    if (actualSize > MemoryFetchedInputManager.MAX_INPUT_SIZE || compressedSize > Integer.MAX_VALUE) {
       return getDiskFetchedInput(compressedSize, inputAttemptIdentifier);
     }
     if (actualSize > maxSingleMemoryShuffleBytes) {
@@ -195,7 +198,8 @@ public class SimpleFetchedInputAllocator implements FetchedInputAllocator, Fetch
   public MemoryFetchedInput getMemoryFetchedInput(long actualSize, InputAttemptIdentifier inputAttemptIdentifier,
       boolean checkFreeMemory) {
     assert actualSize <= Integer.MAX_VALUE;
-    if (!checkFreeMemory || hasFreeMemoryForSize(actualSize)) {
+    if (actualSize <= MemoryFetchedInputManager.MAX_INPUT_SIZE
+        && (!checkFreeMemory || hasFreeMemoryForSize(actualSize))) {
       try {
         MemoryFetchedInput result = new MemoryFetchedInput(
             actualSize, inputAttemptIdentifier, this, memoryFetchedInputManager);
