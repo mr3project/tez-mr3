@@ -18,13 +18,16 @@
 package org.apache.tez.runtime.library.common.shuffle;
 
 import static org.junit.Assert.assertArrayEquals;
+import static org.junit.Assert.assertEquals;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.util.Arrays;
 
+import org.apache.tez.runtime.library.common.InputAttemptIdentifier;
 import org.apache.tez.runtime.library.common.sort.impl.IFile;
 import org.apache.tez.runtime.library.common.sort.impl.IFileOutputStream;
 import org.junit.Test;
@@ -33,13 +36,7 @@ public class TestShuffleToMemory {
 
   @Test
   public void testFetchIntoOversizedBuffer() throws IOException {
-    ByteArrayOutputStream ifile = new ByteArrayOutputStream();
-    ifile.write(IFile.HEADER);
-    try (DataOutputStream out = new DataOutputStream(new IFileOutputStream(ifile))) {
-      out.writeInt(IFile.EOF_MARKER);
-      out.writeInt(IFile.EOF_MARKER);
-    }
-    byte[] encoded = ifile.toByteArray();
+    byte[] encoded = emptyIFile();
     int decompressedLength = encoded.length - IFileOutputStream.CHECKSUM_SIZE;
 
     byte[] buffer = new byte[1024];
@@ -51,5 +48,31 @@ public class TestShuffleToMemory {
         encoded.length, null, false, 0, null, null, false);
 
     assertArrayEquals(expected, buffer);
+  }
+
+  @Test
+  public void testFetchIntoMemoryFetchedInput() throws IOException {
+    byte[] encoded = emptyIFile();
+    int decompressedLength = encoded.length - IFileOutputStream.CHECKSUM_SIZE;
+    InputAttemptIdentifier attempt = new InputAttemptIdentifier(0, 0);
+    MemoryFetchedInput input = new MemoryFetchedInput(decompressedLength, attempt, null);
+    assertEquals(decompressedLength, input.getBytes().length);
+
+    ShuffleUtils.shuffleToMemory(input.getBytes(), new ByteArrayInputStream(encoded), decompressedLength,
+        encoded.length, null, false, 0, attempt, null, false);
+
+    try (InputStream data = input.getInputStream()) {
+      assertArrayEquals(Arrays.copyOf(encoded, decompressedLength), data.readAllBytes());
+    }
+  }
+
+  private static byte[] emptyIFile() throws IOException {
+    ByteArrayOutputStream ifile = new ByteArrayOutputStream();
+    ifile.write(IFile.HEADER);
+    try (DataOutputStream out = new DataOutputStream(new IFileOutputStream(ifile))) {
+      out.writeInt(IFile.EOF_MARKER);
+      out.writeInt(IFile.EOF_MARKER);
+    }
+    return ifile.toByteArray();
   }
 }
