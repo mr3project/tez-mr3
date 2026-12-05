@@ -131,10 +131,7 @@ public class SimpleFetchedInputAllocator implements FetchedInputAllocator, Fetch
     if (actualSize > Integer.MAX_VALUE || compressedSize > Integer.MAX_VALUE) {
       return getDiskFetchedInput(compressedSize, inputAttemptIdentifier);
     }
-    int capacity = MemoryFetchedInput.getRoundedCapacity(actualSize);
-    // The event handler needs a destination immediately for inline payloads.
-    boolean canWaitForLocalFetch = isFetchFromLocal && !isFromShufflePayload;
-    if (capacity > maxSingleMemoryShuffleBytes) {
+    if (actualSize > maxSingleMemoryShuffleBytes) {
       if (useFreeMemoryFetchedInput) {
         MemoryFetchedInput result = getMemoryFetchedInput(actualSize, inputAttemptIdentifier, true);
         if (result != null) {
@@ -142,34 +139,36 @@ public class SimpleFetchedInputAllocator implements FetchedInputAllocator, Fetch
         }
       }
       // usedMemory > 0 ensures that there is another ongoing FetchedInput.
-      if (canWaitForLocalFetch && usedMemoryBytes.get() > 0) {
+      if (isFetchFromLocal && usedMemoryBytes.get() > 0) {
         return stallShuffle;
       }
       return getDiskFetchedInput(compressedSize, inputAttemptIdentifier);
     }
 
-    if (!isFromShufflePayload && usedMemoryBytes.get() + capacity > memoryLimitBytes) {
-      assert usedMemoryBytes.get() > 0;  // because capacity <= maxSingleMemoryShuffleBytes < memoryLimitBytes
+    if (!isFromShufflePayload && usedMemoryBytes.get() + actualSize > memoryLimitBytes) {
+      assert usedMemoryBytes.get() > 0;  // because actualSize <= maxSingleMemoryShuffle < memoryLimit
       // usedMemory > 0, so returning stallShuffle is safe.
 
       // This Task has used up all its memory (memoryLimit).
       // check if we can borrow from free memory in the current ContainerWorker
       // Even when we have enough free memory, do not use more memory than freeMemoryLimit for storing MemoryFetchedInput.
-      if (!useFreeMemoryFetchedInput || !hasFreeMemoryForSize(capacity)) {
-        if (shuffleMemoryStreaming || canWaitForLocalFetch) {
+      if (!useFreeMemoryFetchedInput || !hasFreeMemoryForSize(actualSize)) {
+        if (shuffleMemoryStreaming || isFetchFromLocal) {
           return stallShuffle;
         }
         return getDiskFetchedInput(compressedSize, inputAttemptIdentifier);
       }
     }
 
-    // Regular fetches have passed the capacity checks. Inline payloads can bypass the total limit.
+    // If useFreeMemoryFetchedInput == true, we have:
+    //   usedMemory.get() + actualSize <= memoryLimit || hasFreeMemoryForSize(actualSize)
+    // Hence, do not call checkFreeMemoryForSize() again.
     MemoryFetchedInput result = getMemoryFetchedInput(actualSize, inputAttemptIdentifier, false);
     if (result != null) {
       return result;
     }
     // usedMemory > 0 ensures that there is another ongoing FetchedInput.
-    if (canWaitForLocalFetch && usedMemoryBytes.get() > 0) {
+    if (isFetchFromLocal && usedMemoryBytes.get() > 0) {
       return stallShuffle;
     }
     return getDiskFetchedInput(compressedSize, inputAttemptIdentifier);
@@ -184,19 +183,18 @@ public class SimpleFetchedInputAllocator implements FetchedInputAllocator, Fetch
       inputAttemptIdentifier, this, conf, fileNameAllocator);
   }
 
-  private boolean hasFreeMemoryForSize(int capacity) {
+  private boolean hasFreeMemoryForSize(long actualSize) {
     long currentFreeMemory = Runtime.getRuntime().freeMemory();
-    return currentFreeMemory >= freeMemoryThreshold && usedMemoryBytes.get() + capacity <= freeMemoryLimit;
+    return currentFreeMemory >= freeMemoryThreshold && usedMemoryBytes.get() + actualSize <= freeMemoryLimit;
   }
 
-  @Override
-  public synchronized MemoryFetchedInput getMemoryFetchedInput(long actualSize,
-      InputAttemptIdentifier inputAttemptIdentifier, boolean checkFreeMemory) {
+  public MemoryFetchedInput getMemoryFetchedInput(long actualSize, InputAttemptIdentifier inputAttemptIdentifier,
+      boolean checkFreeMemory) {
     assert actualSize <= Integer.MAX_VALUE;
-    if (!checkFreeMemory || hasFreeMemoryForSize(MemoryFetchedInput.getRoundedCapacity(actualSize))) {
+    if (!checkFreeMemory || hasFreeMemoryForSize(actualSize)) {
       try {
         MemoryFetchedInput result = new MemoryFetchedInput(actualSize, inputAttemptIdentifier, this);
-        this.usedMemoryBytes.addAndGet(result.getCapacity());
+        this.usedMemoryBytes.addAndGet(actualSize);
         if (LOG.isDebugEnabled()) {
           LOG.debug("Created MemoryFetchedInput: {}, {}", this.usedMemoryBytes.get(), actualSize);
         }
@@ -235,7 +233,7 @@ public class SimpleFetchedInputAllocator implements FetchedInputAllocator, Fetch
   private void cleanup(FetchedInput fetchedInput) {
     switch (fetchedInput.getType()) {
     case MEMORY:
-      unreserve(((MemoryFetchedInput) fetchedInput).getCapacity());
+      unreserve(((MemoryFetchedInput) fetchedInput).getSize());
       break;
     case DISK:
     case DISK_DIRECT:

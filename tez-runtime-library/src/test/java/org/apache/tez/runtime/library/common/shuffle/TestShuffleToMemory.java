@@ -27,10 +27,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.Arrays;
 
-import org.apache.hadoop.conf.Configuration;
-import org.apache.tez.runtime.library.api.TezRuntimeConfiguration;
 import org.apache.tez.runtime.library.common.InputAttemptIdentifier;
-import org.apache.tez.runtime.library.common.shuffle.impl.SimpleFetchedInputAllocator;
 import org.apache.tez.runtime.library.common.sort.impl.IFile;
 import org.apache.tez.runtime.library.common.sort.impl.IFileOutputStream;
 import org.junit.Test;
@@ -59,8 +56,7 @@ public class TestShuffleToMemory {
     int decompressedLength = encoded.length - IFileOutputStream.CHECKSUM_SIZE;
     InputAttemptIdentifier attempt = new InputAttemptIdentifier(0, 0);
     MemoryFetchedInput input = new MemoryFetchedInput(decompressedLength, attempt, null);
-    assertEquals(1024, input.getBytes().length);
-    assertEquals(decompressedLength, input.getSize());
+    assertEquals(decompressedLength, input.getBytes().length);
 
     ShuffleUtils.shuffleToMemory(input.getBytes(), new ByteArrayInputStream(encoded), decompressedLength,
         encoded.length, null, false, 0, attempt, null, false);
@@ -68,51 +64,6 @@ public class TestShuffleToMemory {
     try (InputStream data = input.getInputStream()) {
       assertArrayEquals(Arrays.copyOf(encoded, decompressedLength), data.readAllBytes());
     }
-  }
-
-  @Test
-  public void testRoundedCapacities() {
-    int kib = 1 << 10;
-    int mib = 1 << 20;
-    assertEquals(kib, MemoryFetchedInput.getRoundedCapacity(0));
-    for (int capacity = kib; capacity <= 16 * mib; capacity *= 2) {
-      assertEquals(capacity, MemoryFetchedInput.getRoundedCapacity(capacity / 2 + 1));
-      assertEquals(capacity, MemoryFetchedInput.getRoundedCapacity(capacity));
-    }
-    assertEquals(20 * mib, MemoryFetchedInput.getRoundedCapacity(16 * mib + 1));
-    assertEquals(20 * mib, MemoryFetchedInput.getRoundedCapacity(20 * mib));
-    assertEquals(24 * mib, MemoryFetchedInput.getRoundedCapacity(20 * mib + 1));
-    assertEquals(2044 * mib, MemoryFetchedInput.getRoundedCapacity(2044 * mib - 1));
-    assertEquals(2044 * mib + 1, MemoryFetchedInput.getRoundedCapacity(2044 * mib + 1));
-    assertEquals(Integer.MAX_VALUE, MemoryFetchedInput.getRoundedCapacity(Integer.MAX_VALUE));
-  }
-
-  @Test
-  public void testAllocatorChargesAndReleasesRoundedCapacity() throws IOException {
-    Configuration conf = new Configuration(false);
-    conf.setFloat(TezRuntimeConfiguration.TEZ_RUNTIME_SHUFFLE_MEMORY_LIMIT_PERCENT, 0.75f);
-    conf.setBoolean(TezRuntimeConfiguration.TEZ_RUNTIME_USE_FREE_MEMORY_FETCHED_INPUT, false);
-    conf.setBoolean(TezRuntimeConfiguration.TEZ_RUNTIME_SHUFFLE_UNORDERED_MEMORY_STREAMING, true);
-    SimpleFetchedInputAllocator allocator = new SimpleFetchedInputAllocator(
-        "test", "test", 0, conf, 4096, 4096, "container", 0, false);
-    InputAttemptIdentifier attempt = new InputAttemptIdentifier(0, 0);
-
-    FetchedInput first = allocator.allocate(1025, 128, attempt, false, false);
-    FetchedInput second = allocator.allocate(1025, 128, attempt, false, false);
-    assertEquals(ShuffleClient.Type.MEMORY, first.getType());
-    assertEquals(ShuffleClient.Type.MEMORY, second.getType());
-    assertEquals(ShuffleClient.Type.WAIT, allocator.allocate(1, 1, attempt, false, false).getType());
-
-    first.abort();
-    FetchedInput replacement = allocator.allocate(1025, 128, attempt, false, false);
-    assertEquals(ShuffleClient.Type.MEMORY, replacement.getType());
-
-    second.commit();
-    second.free();
-    FetchedInput finalInput = allocator.allocate(1025, 128, attempt, false, false);
-    assertEquals(ShuffleClient.Type.MEMORY, finalInput.getType());
-    replacement.abort();
-    finalInput.abort();
   }
 
   private static byte[] emptyIFile() throws IOException {
