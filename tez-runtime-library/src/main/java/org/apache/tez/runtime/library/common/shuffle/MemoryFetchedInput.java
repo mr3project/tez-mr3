@@ -22,9 +22,9 @@ import java.io.InputStream;
 import java.io.OutputStream;
 
 import org.apache.hadoop.io.BoundedByteArrayOutputStream;
+import org.apache.tez.common.FastArrayAllocations;
 import org.apache.tez.common.io.NonSyncByteArrayInputStream;
 import org.apache.tez.runtime.library.common.InputAttemptIdentifier;
-import org.apache.tez.util.FastByteComparisons;
 
 import org.apache.tez.common.Preconditions;
 
@@ -41,7 +41,7 @@ public class MemoryFetchedInput extends FetchedInput {
     assert actualSize <= Integer.MAX_VALUE;
     this.actualSize = (int) actualSize;
     // Fetchers fill the entire buffer before publishing the input to readers.
-    this.byteArray = (byte[]) FastByteComparisons.JDK_UNSAFE
+    this.byteArray = (byte[]) FastArrayAllocations.JDK_UNSAFE
         .allocateUninitializedArray(byte.class, this.actualSize);
   }
 
