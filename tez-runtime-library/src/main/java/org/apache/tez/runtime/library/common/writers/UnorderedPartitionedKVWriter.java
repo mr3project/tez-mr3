@@ -902,10 +902,9 @@ public class UnorderedPartitionedKVWriter extends KeyValuesWriterEdge {
       updateTezCountersAndNotify();
     }
 
-    final int previousTail = buffer.partitionTails[partition];
-
-    if (previousTail != WrappedBuffer.PARTITION_ABSENT_POSITION) {
-      final int previousTailMetaIndex = previousTail >> 2;
+    final int recordsInPartition = buffer.recordsPerPartition[partition];
+    if (recordsInPartition != 0) {
+      final int previousTailMetaIndex = buffer.partitionTails[partition] >> 2;
       metaBuffer.put(previousTailMetaIndex + INDEX_NEXT, metaStart);
     } else {
       buffer.partitionHeads[partition] = metaStart;
@@ -913,7 +912,7 @@ public class UnorderedPartitionedKVWriter extends KeyValuesWriterEdge {
 
     buffer.partitionTails[partition] = metaStart;
 
-    buffer.recordsPerPartition[partition]++;
+    buffer.recordsPerPartition[partition] = recordsInPartition + 1;
     buffer.sizePerPartition[partition] += recordBytes;
     buffer.numRecords++;
   }
@@ -1192,11 +1191,12 @@ public class UnorderedPartitionedKVWriter extends KeyValuesWriterEdge {
   }
 
   private boolean hasRecordsForPartition(int partition, WrappedBuffer wrappedBuffer) {
-    return wrappedBuffer.partitionHeads[partition] != WrappedBuffer.PARTITION_ABSENT_POSITION;
+    return wrappedBuffer.recordsPerPartition[partition] != 0;
   }
 
   private long writeBufferedPartition(int partition, WrappedBuffer wrappedBuffer,
                                       WriterDataInputBuffer writer) throws IOException {
+    assert hasRecordsForPartition(partition, wrappedBuffer);
     return writePartition(wrappedBuffer.partitionHeads[partition], wrappedBuffer, writer);
   }
 
@@ -1989,7 +1989,7 @@ public class UnorderedPartitionedKVWriter extends KeyValuesWriterEdge {
 
     private static final int PARTITION_ABSENT_POSITION = -1;
 
-    // FIFO pointers for each partition
+    // FIFO pointers are valid only for partitions with completed records.
     private final int[] partitionHeads;   // Points to the first record of a partition
     private final int[] partitionTails;   // Points to the last record of a partition
     private final int[] recordsPerPartition;
@@ -2006,12 +2006,12 @@ public class UnorderedPartitionedKVWriter extends KeyValuesWriterEdge {
     private boolean full = false;
 
     WrappedBuffer(int numPartitions, int size) {
-      this.partitionHeads = new int[numPartitions];
-      this.partitionTails = new int[numPartitions];
+      this.partitionHeads = (int[]) FastByteComparisons.JDK_UNSAFE
+          .allocateUninitializedArray(int.class, numPartitions);
+      this.partitionTails = (int[]) FastByteComparisons.JDK_UNSAFE
+          .allocateUninitializedArray(int.class, numPartitions);
       this.recordsPerPartition = new int[numPartitions];  // initialized with zeroes
       this.sizePerPartition = new long[numPartitions];    // initialized with zeroes
-      Arrays.fill(this.partitionHeads, PARTITION_ABSENT_POSITION);
-      Arrays.fill(this.partitionTails, PARTITION_ABSENT_POSITION);
 
       size = size - (size % INT_SIZE);
       this.size = size;
@@ -2021,8 +2021,6 @@ public class UnorderedPartitionedKVWriter extends KeyValuesWriterEdge {
     }
 
     void reset() {
-      Arrays.fill(partitionHeads, PARTITION_ABSENT_POSITION);
-      Arrays.fill(partitionTails, PARTITION_ABSENT_POSITION);
       Arrays.fill(recordsPerPartition, 0);
       Arrays.fill(sizePerPartition, 0L);
       numRecords = 0;
