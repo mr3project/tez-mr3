@@ -60,6 +60,7 @@ import org.apache.hadoop.io.IOUtils;
 import org.apache.tez.runtime.api.CompressionProvider;
 import org.apache.tez.runtime.io.compress.Compressor;
 import org.apache.hadoop.security.UserGroupInformation;
+import org.apache.tez.common.FastArrayAllocations;
 import org.apache.tez.common.TezCommonUtils;
 import org.apache.tez.common.TezUtilsInternal;
 import org.apache.tez.common.counters.TaskCounter;
@@ -91,7 +92,6 @@ import org.apache.tez.runtime.library.output.UnorderedKVOutput;
 import org.apache.tez.runtime.library.partitioner.HashPartitioner;
 import org.apache.tez.runtime.library.shuffle.impl.ShuffleUserPayloads;
 import org.apache.tez.runtime.library.shuffle.impl.ShuffleUserPayloads.DataMovementEventPayloadProto;
-import org.apache.tez.util.FastByteComparisons;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -2006,16 +2006,16 @@ public class UnorderedPartitionedKVWriter extends KeyValuesWriterEdge {
     private boolean full = false;
 
     WrappedBuffer(int numPartitions, int size) {
-      this.partitionHeads = (int[]) FastByteComparisons.JDK_UNSAFE
+      this.partitionHeads = (int[]) FastArrayAllocations.JDK_UNSAFE
           .allocateUninitializedArray(int.class, numPartitions);
-      this.partitionTails = (int[]) FastByteComparisons.JDK_UNSAFE
+      this.partitionTails = (int[]) FastArrayAllocations.JDK_UNSAFE
           .allocateUninitializedArray(int.class, numPartitions);
       this.recordsPerPartition = new int[numPartitions];  // initialized with zeroes
       this.sizePerPartition = new long[numPartitions];    // initialized with zeroes
 
       size = size - (size % INT_SIZE);
       this.size = size;
-      this.buffer = (byte[]) FastByteComparisons.JDK_UNSAFE.allocateUninitializedArray(byte.class, size);
+      this.buffer = (byte[]) FastArrayAllocations.JDK_UNSAFE.allocateUninitializedArray(byte.class, size);
       this.metaBuffer = ByteBuffer.wrap(buffer).order(ByteOrder.nativeOrder()).asIntBuffer();
       this.availableSize = size;
     }

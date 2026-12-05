@@ -35,7 +35,6 @@ import sun.misc.Unsafe;
 public final class FastByteComparisons {
 
   public static final Unsafe theUnsafe;
-  public static final jdk.internal.misc.Unsafe JDK_UNSAFE = jdk.internal.misc.Unsafe.getUnsafe();
 
   /** The offset to the first element in a byte array. */
   public static final int BYTE_ARRAY_BASE_OFFSET;

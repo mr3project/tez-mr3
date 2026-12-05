@@ -9,6 +9,7 @@ import org.apache.hadoop.fs.FSDataInputStream;
 import org.apache.hadoop.fs.FileSystem;
 import org.apache.hadoop.fs.Path;
 import org.apache.hadoop.io.ReadaheadPool;
+import org.apache.tez.common.FastArrayAllocations;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -19,6 +20,7 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.io.RandomAccessFile;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -154,7 +156,7 @@ public class MultiByteArrayOutputStream extends OutputStream {
     } else {
       cacheSize = Math.min(cacheSize * CACHE_SIZE_MULTIPLE, MAX_CACHE_SIZE_WRITER);
     }
-    currentBuffer = new byte[cacheSize];
+    currentBuffer = (byte[]) FastArrayAllocations.JDK_UNSAFE.allocateUninitializedArray(byte.class, cacheSize);
     buffers.add(currentBuffer);
     posInBuf = 0;
   }
@@ -188,6 +190,12 @@ public class MultiByteArrayOutputStream extends OutputStream {
   synchronized public void close() throws IOException {
     if (LOG.isDebugEnabled()) {
       LOG.debug("Closing: totalBytes={}, bufferBytes={}, outputPath={}", totalBytes, bufferBytes, outputPath);
+    }
+    // Earlier chunks are full. Initialize the unwritten tail before publishing the stream.
+    // Unwritten tail --> no data corruption, but violates the JDK requirement:
+    //   - the whole array should be initialized before sharing it across threads.
+    if (currentBuffer != null && posInBuf < currentBuffer.length) {
+      Arrays.fill(currentBuffer, posInBuf, currentBuffer.length, (byte) 0);
     }
     if (fileOut != null) {
       fileOut.close();
