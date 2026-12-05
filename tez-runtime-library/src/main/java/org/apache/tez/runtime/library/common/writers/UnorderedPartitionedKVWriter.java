@@ -2021,9 +2021,11 @@ public class UnorderedPartitionedKVWriter extends KeyValuesWriterEdge {
     }
 
     void reset() {
-      Arrays.fill(recordsPerPartition, 0);
-      Arrays.fill(sizePerPartition, 0L);
-      numRecords = 0;
+      if (numRecords != 0) {
+        Arrays.fill(recordsPerPartition, 0);
+        Arrays.fill(sizePerPartition, 0L);
+        numRecords = 0;
+      }
       nextPosition = 0;
       availableSize = size;
       full = false;
