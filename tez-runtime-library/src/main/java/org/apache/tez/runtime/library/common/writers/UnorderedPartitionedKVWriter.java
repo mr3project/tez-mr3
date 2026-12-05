@@ -91,6 +91,7 @@ import org.apache.tez.runtime.library.output.UnorderedKVOutput;
 import org.apache.tez.runtime.library.partitioner.HashPartitioner;
 import org.apache.tez.runtime.library.shuffle.impl.ShuffleUserPayloads;
 import org.apache.tez.runtime.library.shuffle.impl.ShuffleUserPayloads.DataMovementEventPayloadProto;
+import org.apache.tez.util.FastByteComparisons;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -2007,16 +2008,14 @@ public class UnorderedPartitionedKVWriter extends KeyValuesWriterEdge {
     WrappedBuffer(int numPartitions, int size) {
       this.partitionHeads = new int[numPartitions];
       this.partitionTails = new int[numPartitions];
-      this.recordsPerPartition = new int[numPartitions];
-      this.sizePerPartition = new long[numPartitions];
+      this.recordsPerPartition = new int[numPartitions];  // initialized with zeroes
+      this.sizePerPartition = new long[numPartitions];    // initialized with zeroes
       Arrays.fill(this.partitionHeads, PARTITION_ABSENT_POSITION);
       Arrays.fill(this.partitionTails, PARTITION_ABSENT_POSITION);
-      Arrays.fill(this.recordsPerPartition, 0);
-      Arrays.fill(this.sizePerPartition, 0L);
 
       size = size - (size % INT_SIZE);
       this.size = size;
-      this.buffer = new byte[size];
+      this.buffer = (byte[]) FastByteComparisons.JDK_UNSAFE.allocateUninitializedArray(byte.class, size);
       this.metaBuffer = ByteBuffer.wrap(buffer).order(ByteOrder.nativeOrder()).asIntBuffer();
       this.availableSize = size;
     }
