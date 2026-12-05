@@ -30,6 +30,10 @@ import org.apache.tez.common.Preconditions;
 
 public class MemoryFetchedInput extends FetchedInput {
 
+  private static final int MIN_CAPACITY = 1 << 10;
+  private static final int MAX_POWER_OF_TWO_CAPACITY = 16 << 20;
+  private static final int CAPACITY_INCREMENT = 4 << 20;
+
   private final int actualSize;
   private byte[] byteArray;
 
@@ -38,11 +42,24 @@ public class MemoryFetchedInput extends FetchedInput {
       InputAttemptIdentifier inputAttemptIdentifier,
       FetchedInputCallback callbackHandler) {
     super(inputAttemptIdentifier, callbackHandler);
-    assert actualSize <= Integer.MAX_VALUE;
+    int capacity = roundedCapacity(actualSize);
     this.actualSize = (int) actualSize;
-    // Fetchers fill the entire buffer before publishing the input to readers.
+    // Fetchers fill the payload before publishing the input. The padding stays unread.
     this.byteArray = (byte[]) FastByteComparisons.JDK_UNSAFE
-        .allocateUninitializedArray(byte.class, this.actualSize);
+        .allocateUninitializedArray(byte.class, capacity);
+  }
+
+  private static int roundedCapacity(long actualSize) {
+    Preconditions.checkArgument(actualSize >= 0 && actualSize <= Integer.MAX_VALUE,
+        "In-memory shuffle input length must fit in a byte array");
+    if (actualSize <= MIN_CAPACITY) {
+      return MIN_CAPACITY;
+    }
+    if (actualSize <= MAX_POWER_OF_TWO_CAPACITY) {
+      return Integer.highestOneBit((int) actualSize - 1) << 1;
+    }
+    long capacity = ((actualSize + CAPACITY_INCREMENT - 1) / CAPACITY_INCREMENT) * CAPACITY_INCREMENT;
+    return capacity <= Integer.MAX_VALUE ? (int) capacity : (int) actualSize;
   }
 
   @Override
