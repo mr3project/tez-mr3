@@ -256,8 +256,8 @@ public final class PipelinedSorter {
         TezRuntimeConfiguration.TEZ_RUNTIME_PIPELINED_SORTER_LAZY_ALLOCATE_MEMORY_DEFAULT);
 
     if (this.lazyAllocateMem) {
-      // Later lazy blocks have a nominal target of 256 MiB minus 64 bytes.
-      this.MIN_BLOCK_SIZE = (256 << 20) - 64;
+      // Later lazy blocks have a nominal target of 256 MiB.
+      this.MIN_BLOCK_SIZE = 256 << 20;
     } else {
       int minBlockSize = conf.getInt(
           TezRuntimeConfiguration.TEZ_RUNTIME_PIPELINED_SORTER_MIN_BLOCK_SIZE_IN_MB,
@@ -396,10 +396,11 @@ public final class PipelinedSorter {
 
   private int computeBlockSize(long availableMem, long maxAllocatedMemory, boolean firstBlock) {
     if (lazyAllocateMem && firstBlock) {
-      // Before G1 fitting, the sorter sized its backing array directly from this target.
+      // Before G1 fitting, the sorter subtracted 64 bytes from this target.
       // On large JVMs (64G+), with G1GC - the region size maxes out at 32M.
       // Without the -64, this structure would end up using 2 regions.
-      return (int) Math.min(availableMem, (32 << 20) - 64);
+      // The fitted backing capacity now accounts for the array header.
+      return (int) Math.min(availableMem, 32 << 20);
     }
 
     int maxBlockSize = MIN_BLOCK_SIZE;
