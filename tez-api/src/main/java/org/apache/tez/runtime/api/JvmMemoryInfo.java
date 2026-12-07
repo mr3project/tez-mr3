@@ -30,6 +30,7 @@ public final class JvmMemoryInfo {
     HotSpotDiagnosticMXBean vm = ManagementFactory.getPlatformMXBean(HotSpotDiagnosticMXBean.class);
     G1_HEAP_REGION_SIZE = Boolean.parseBoolean(vm.getVMOption("UseG1GC").getValue())
         ? Integer.parseInt(vm.getVMOption("G1HeapRegionSize").getValue()) : 0;
+    System.out.println("G1_HEAP_REGION_SIZE=" + G1_HEAP_REGION_SIZE);
   }
 
   private JvmMemoryInfo() {
