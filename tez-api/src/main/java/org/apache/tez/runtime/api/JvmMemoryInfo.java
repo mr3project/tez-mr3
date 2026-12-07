@@ -20,6 +20,7 @@ package org.apache.tez.runtime.api;
 import java.lang.management.ManagementFactory;
 
 import com.sun.management.HotSpotDiagnosticMXBean;
+import sun.misc.Unsafe;
 
 public final class JvmMemoryInfo {
 
@@ -37,5 +38,25 @@ public final class JvmMemoryInfo {
   /** Returns the G1 heap region size in bytes, or zero for another collector. */
   public static int getG1HeapRegionSize() {
     return G1_HEAP_REGION_SIZE;
+  }
+
+  /** Fits a target byte-array capacity to the G1 heap layout. */
+  public static int fitByteArrayToG1Regions(int size) {
+    int regionSize = getG1HeapRegionSize();
+    if (regionSize == 0) {
+      return size;
+    }
+
+    int humongousThreshold = regionSize / 2;
+    int arrayOverhead = Unsafe.ARRAY_BYTE_BASE_OFFSET;
+    if (size <= humongousThreshold) {
+      return Math.min(size, humongousThreshold - arrayOverhead);
+    }
+
+    // Fit the array and its header into the regions covered by the size target.
+    long regionSpan = (long) Math.ceilDiv(size, regionSize) * regionSize;
+    long capacity = regionSpan - arrayOverhead;
+    assert capacity <= Integer.MAX_VALUE;
+    return (int) capacity;
   }
 }

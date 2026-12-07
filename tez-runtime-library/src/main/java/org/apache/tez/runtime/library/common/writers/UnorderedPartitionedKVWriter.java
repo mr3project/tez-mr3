@@ -92,7 +92,6 @@ import org.apache.tez.runtime.library.output.UnorderedKVOutput;
 import org.apache.tez.runtime.library.partitioner.HashPartitioner;
 import org.apache.tez.runtime.library.shuffle.impl.ShuffleUserPayloads;
 import org.apache.tez.runtime.library.shuffle.impl.ShuffleUserPayloads.DataMovementEventPayloadProto;
-import org.apache.tez.util.FastByteComparisons;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -2023,21 +2022,8 @@ public class UnorderedPartitionedKVWriter extends KeyValuesWriterEdge {
     }
 
     private static int computeCapacity(int size) {
-      int regionSize = JvmMemoryInfo.getG1HeapRegionSize();
-      long capacity = size;
-      if (regionSize > 0) {
-        int humongousThreshold = regionSize / 2;
-        int arrayOverhead = FastByteComparisons.BYTE_ARRAY_BASE_OFFSET;
-        if (size <= humongousThreshold) {
-          capacity = Math.min(size, humongousThreshold - arrayOverhead);
-        } else {
-          // Fit the array and its header into the regions covered by the size target.
-          long regionSpan = (long) Math.ceilDiv(size, regionSize) * regionSize;
-          capacity = regionSpan - arrayOverhead;
-        }
-      }
-      assert capacity <= Integer.MAX_VALUE;
-      return (int) (capacity - capacity % INT_SIZE);
+      int capacity = JvmMemoryInfo.fitByteArrayToG1Regions(size);
+      return capacity - capacity % INT_SIZE;
     }
 
     void reset() {
