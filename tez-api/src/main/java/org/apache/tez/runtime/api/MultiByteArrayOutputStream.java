@@ -29,27 +29,15 @@ public class MultiByteArrayOutputStream extends OutputStream {
 
   private static final Logger LOG = LoggerFactory.getLogger(MultiByteArrayOutputStream.class);
 
-  // The stream repeats the last chunk size after reaching it.
-  private static final int[] BUFFER_CAPACITIES = {
-      JvmMemoryInfo.fitByteArrayToG1Regions(16 * 1024),
-      JvmMemoryInfo.fitByteArrayToG1Regions(128 * 1024),
-      JvmMemoryInfo.fitByteArrayToG1Regions(1024 * 1024),
-      JvmMemoryInfo.fitByteArrayToG1Regions(4 * 1024 * 1024)
-  };
-  private static final int DEFAULT_BUFFER_COUNT = 64;
-  private static final long DEFAULT_BUFFER_SIZE_THRESHOLD = computeDefaultBufferSizeThreshold();
+  // buffer size = 0KB -> 16KB -> 128KB -> 1MB -> 4MB -> 4MB -> ...
+  // Cf. gla2025.5.26.pptx
+  private static final int MIN_CACHE_SIZE_WRITER = 16 * 1024;   // set to 128 * 1024 to start at 128KB
+  private static final int MAX_CACHE_SIZE_WRITER = 4 * 1024 * 1024;
+  private static final int CACHE_SIZE_MULTIPLE = 8;
 
-  private static int bufferCapacity(int bufferIndex) {
-    return BUFFER_CAPACITIES[Math.min(bufferIndex, BUFFER_CAPACITIES.length - 1)];
-  }
-
-  private static long computeDefaultBufferSizeThreshold() {
-    long threshold = 0;
-    for (int i = 0; i < DEFAULT_BUFFER_COUNT; i++) {
-      threshold += bufferCapacity(i);
-    }
-    return threshold;
-  }
+  // assume max number of buffers = 64
+  // 16 + 128 + 1024 + 4096 * (64 - 3) = 251024
+  private static final long DEFAULT_BUFFER_SIZE_THRESHOLD = 251024 * 1024;
 
   public static boolean canUseFreeMemoryBuffers(long freeMemoryThreshold) {
     long currentFreeMemory = Runtime.getRuntime().freeMemory();
@@ -158,9 +146,14 @@ public class MultiByteArrayOutputStream extends OutputStream {
     }
   }
 
+  // allocate a new buffer
   private void allocateNewBuffer() {
     assert posInBuf == cacheSize;
-    cacheSize = bufferCapacity(buffers.size());
+    if (cacheSize == 0) {
+      cacheSize = MIN_CACHE_SIZE_WRITER;
+    } else {
+      cacheSize = Math.min(cacheSize * CACHE_SIZE_MULTIPLE, MAX_CACHE_SIZE_WRITER);
+    }
     currentBuffer = new byte[cacheSize];
     buffers.add(currentBuffer);
     posInBuf = 0;
