@@ -130,8 +130,10 @@ public class ShuffleUtils {
       InputAttemptIdentifier identifier,
       TaskContext taskContext, boolean useThreadLocalDecompressor) throws IOException {
     try {
-      IFile.Reader.readToMemory(shuffleData, input, decompressedLength, compressedLength, codec,
+      IFile.Reader.readToMemory(shuffleData, input, compressedLength, codec,
           ifileReadAhead, ifileReadAheadLength, taskContext, useThreadLocalDecompressor);
+      // metrics.inputBytes(shuffleData.length);
+      // finished reading shuffleData.length bytes from identifier
     } catch (InternalError | Exception e) {
       // Close the streams
       // taskContext.getUniqueIdentifier() == ShuffleServerDaemonTaskAttempt, so no need to print it.

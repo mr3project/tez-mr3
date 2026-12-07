@@ -1212,23 +1212,16 @@ public class IFile {
      *
      * @param buffer
      * @param sourceIn
-     * @param decompressedLength the length of the decompressed IFile, including its header
      * @param compressedLength
      * @param codec
      * @param ifileReadAhead
      * @param ifileReadAheadLength
      * @throws IOException
      */
-    public static void readToMemory(byte[] buffer, InputStream sourceIn,
-        int decompressedLength, int compressedLength,
+    public static void readToMemory(byte[] buffer, InputStream sourceIn, int compressedLength,
         @Nullable CompressionProvider codec, boolean ifileReadAhead, int ifileReadAheadLength,
         TaskContext taskContext, boolean useThreadLocalDecompressor)
         throws IOException {
-      if (decompressedLength < HEADER.length) {
-        throw new IOException("Invalid decompressed IFile length " + decompressedLength
-            + ", smaller than header length " + HEADER.length);
-      }
-      assert decompressedLength <= buffer.length;
       byte[] header = new byte[HEADER.length];
       byte headerFlag = readHeader(sourceIn, header);
       boolean isCompressed = (headerFlag & FLAG_COMPRESSED) != 0;
@@ -1260,7 +1253,7 @@ public class IFile {
       }
       try {
         IOUtils.readFully(in, buffer, IFile.HEADER.length,
-            decompressedLength - IFile.HEADER.length);
+            buffer.length - IFile.HEADER.length);
         /*
          * We've gotten the amount of data we were expecting. Verify the
          * decompressor has nothing more to offer. This action also forces the

@@ -29,7 +29,6 @@ import org.apache.tez.common.Preconditions;
 
 public class MemoryFetchedInput extends FetchedInput {
 
-  private final int actualSize;
   private byte[] byteArray;
 
   // may throw OutOfMemoryError
@@ -38,8 +37,7 @@ public class MemoryFetchedInput extends FetchedInput {
       FetchedInputCallback callbackHandler) {
     super(inputAttemptIdentifier, callbackHandler);
     assert actualSize <= Integer.MAX_VALUE;
-    this.actualSize = (int) actualSize;
-    this.byteArray = new byte[this.actualSize];
+    this.byteArray = new byte[(int) actualSize];
   }
 
   @Override
@@ -52,20 +50,19 @@ public class MemoryFetchedInput extends FetchedInput {
     if (this.byteArray == null) {
       return 0;
     }
-    return actualSize;
+    return this.byteArray.length;
   }
 
   @Override
   public OutputStream getOutputStream() {
-    return new InMemoryBoundedByteArrayOutputStream(byteArray, actualSize);
+    return new InMemoryBoundedByteArrayOutputStream(byteArray);
   }
 
   @Override
   public InputStream getInputStream() {
-    return new NonSyncByteArrayInputStream(byteArray, 0, actualSize);
+    return new NonSyncByteArrayInputStream(byteArray);
   }
 
-  /** Returns the backing array. Use {@link #getSize()} for the payload length. */
   public byte[] getBytes() {
     return byteArray;
   }
@@ -107,8 +104,8 @@ public class MemoryFetchedInput extends FetchedInput {
   }
 
   private static class InMemoryBoundedByteArrayOutputStream extends BoundedByteArrayOutputStream {
-    InMemoryBoundedByteArrayOutputStream(byte[] array, int actualSize) {
-      super(array, 0, actualSize);
+    InMemoryBoundedByteArrayOutputStream(byte[] array) {
+      super(array, 0, array.length);
     }
   }
 }
