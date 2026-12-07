@@ -37,6 +37,7 @@ import org.apache.tez.common.Preconditions;
 import com.google.common.collect.Lists;
 
 import org.apache.hadoop.fs.FileSystem;
+import org.apache.tez.runtime.api.JvmMemoryInfo;
 import org.apache.tez.runtime.api.MultiByteArrayOutputStream;
 import org.apache.tez.runtime.library.api.IOInterruptedException;
 import org.slf4j.Logger;
@@ -135,8 +136,6 @@ public final class PipelinedSorter {
 
   private long currentAllocatableMemoryBytes;
   final int maxNumberOfBlocks;
-  // total memory capacity allocated to sorter
-  private final long capacityBytes;
 
   // Maintain a list of ByteBuffers
   final List<ByteBuffer> buffers;
@@ -255,12 +254,8 @@ public final class PipelinedSorter {
         TezRuntimeConfiguration.TEZ_RUNTIME_PIPELINED_SORTER_LAZY_ALLOCATE_MEMORY_DEFAULT);
 
     if (this.lazyAllocateMem) {
-      /**
-       * When lazy-allocation is enabled, framework takes care of auto
-       * allocating memory on need basis. Desirable block size is set to 256MB
-       */
-      // 256MB - 64 bytes. See comment for the 32MB allocation.
-      this.MIN_BLOCK_SIZE = ((256 << 20) - 64);
+      // Later lazy blocks have a nominal target of 256 MiB.
+      this.MIN_BLOCK_SIZE = 256 << 20;
     } else {
       int minBlockSize = conf.getInt(
           TezRuntimeConfiguration.TEZ_RUNTIME_PIPELINED_SORTER_MIN_BLOCK_SIZE_IN_MB,
@@ -292,19 +287,17 @@ public final class PipelinedSorter {
 
     // buffers and accounting
     final long maxMemLimitBytes = this.assignedMemoryMb << 20;
-    long totalCapacityWithoutMeta = 0;
+    long totalCapacity = 0;
     long availableMem = maxMemLimitBytes;
     int numBlocks = 0;
     while (availableMem > 0) {
-      long size = Math.min(availableMem, computeBlockSize(availableMem, maxMemLimitBytes));
-      int sizeWithoutMeta = (int) ((size) - (size % METASIZE));
-      totalCapacityWithoutMeta += sizeWithoutMeta;
+      int size = computeBlockSize(availableMem, maxMemLimitBytes, numBlocks == 0);
+      totalCapacity += computeBlockCapacity(size);
       availableMem -= size;
       numBlocks++;
     }
     this.currentAllocatableMemoryBytes = maxMemLimitBytes;
     this.maxNumberOfBlocks = numBlocks;
-    this.capacityBytes = totalCapacityWithoutMeta;
 
     this.buffers = Lists.newArrayListWithCapacity(maxNumberOfBlocks);
     this.bufferUsage = Lists.newArrayListWithCapacity(maxNumberOfBlocks);
@@ -353,23 +346,25 @@ public final class PipelinedSorter {
       return null;
     }
 
-    int size = computeBlockSize(currentAllocatableMemoryBytes, assignedMemoryMb << 20);
+    int size = computeBlockSize(currentAllocatableMemoryBytes, assignedMemoryMb << 20,
+        buffers.isEmpty());
+    // Consume the nominal budget independently of the fitted capacity.
     currentAllocatableMemoryBytes -= size;
-    int sizeWithoutMeta = (size) - (size % METASIZE);
+    int capacity = computeBlockCapacity(size);
 
     ByteBuffer space;
     if (useSoftReference) {
-      ByteBuffer bufferFromCache = outputContext.getSoftByteBuffer(sizeWithoutMeta);
+      ByteBuffer bufferFromCache = outputContext.getSoftByteBuffer(capacity);
       if (bufferFromCache != null) {
         bufferFromCache.clear();
         space = bufferFromCache;
-        LOG.info("Reusing ByteBuffer from soft cache: {} {}",sizeWithoutMeta, space.capacity());
+        LOG.info("Reusing ByteBuffer from soft cache: {} {}", capacity, space.capacity());
       } else {
-        LOG.info("Creating a new ByteBuffer: {}", sizeWithoutMeta);
-        space = ByteBuffer.allocate(sizeWithoutMeta);
+        LOG.info("Creating a new ByteBuffer: {}", capacity);
+        space = ByteBuffer.allocate(capacity);
       }
     } else {
-      space = ByteBuffer.allocate(sizeWithoutMeta);
+      space = ByteBuffer.allocate(capacity);
     }
 
     buffers.add(space);
@@ -391,25 +386,21 @@ public final class PipelinedSorter {
     return space;
   }
 
-  int computeBlockSize(long availableMem, long maxAllocatedMemory) {
-    int maxBlockSize = 0;
-    /**
-     * When lazy-allocation is enabled, framework takes care of auto allocating
-     * memory on need basis. In such cases, first buffer starts with 32 MB.
-     */
-    if (lazyAllocateMem) {
-      if (buffers == null || buffers.isEmpty()) {
-        // 32 MB - 64 bytes
-        // These buffers end up occupying 33554456 (32M + 24) bytes.
-        // On large JVMs (64G+), with G1GC - the region size maxes out at 32M.
-        // Without the -64, this structure would end up using 2 regions.
-        return ((32 << 20) - 64);
-      }
+  private static int computeBlockCapacity(int size) {
+    int capacity = JvmMemoryInfo.fitByteArrayToG1Regions(size);
+    return capacity - capacity % METASIZE;
+  }
+
+  private int computeBlockSize(long availableMem, long maxAllocatedMemory, boolean firstBlock) {
+    if (lazyAllocateMem && firstBlock) {
+      // Before G1 fitting, the sorter subtracted 64 bytes from this target.
+      // On large JVMs (64G+), with G1GC - the region size maxes out at 32M.
+      // Without the -64, this structure would end up using 2 regions.
+      // The fitted backing capacity now accounts for the array header.
+      return (int) Math.min(availableMem, 32 << 20);
     }
 
-    // Honor MIN_BLOCK_SIZE
-    maxBlockSize = Math.max(MIN_BLOCK_SIZE, maxBlockSize);
-
+    int maxBlockSize = MIN_BLOCK_SIZE;
     if (availableMem < maxBlockSize) {
       maxBlockSize = (int) availableMem;
     }

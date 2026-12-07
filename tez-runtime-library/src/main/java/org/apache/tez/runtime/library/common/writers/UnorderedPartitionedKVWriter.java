@@ -66,6 +66,7 @@ import org.apache.tez.common.counters.TaskCounter;
 import org.apache.tez.common.counters.TezCounter;
 import org.apache.tez.runtime.api.Event;
 import org.apache.tez.runtime.api.ExecutorServiceUserGroupInformation;
+import org.apache.tez.runtime.api.JvmMemoryInfo;
 import org.apache.tez.runtime.api.MultiByteArrayOutputStream;
 import org.apache.tez.runtime.api.TaskFailureType;
 import org.apache.tez.runtime.api.OutputContext;
@@ -2014,11 +2015,15 @@ public class UnorderedPartitionedKVWriter extends KeyValuesWriterEdge {
       Arrays.fill(this.recordsPerPartition, 0);
       Arrays.fill(this.sizePerPartition, 0L);
 
-      size = size - (size % INT_SIZE);
-      this.size = size;
-      this.buffer = new byte[size];
+      this.size = computeCapacity(size);
+      this.buffer = new byte[this.size];
       this.metaBuffer = ByteBuffer.wrap(buffer).order(ByteOrder.nativeOrder()).asIntBuffer();
-      this.availableSize = size;
+      this.availableSize = this.size;
+    }
+
+    private static int computeCapacity(int size) {
+      int capacity = JvmMemoryInfo.fitByteArrayToG1Regions(size);
+      return capacity - capacity % INT_SIZE;
     }
 
     void reset() {
