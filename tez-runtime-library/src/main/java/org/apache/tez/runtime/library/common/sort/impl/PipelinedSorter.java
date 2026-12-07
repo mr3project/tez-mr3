@@ -256,12 +256,8 @@ public final class PipelinedSorter {
         TezRuntimeConfiguration.TEZ_RUNTIME_PIPELINED_SORTER_LAZY_ALLOCATE_MEMORY_DEFAULT);
 
     if (this.lazyAllocateMem) {
-      /**
-       * When lazy-allocation is enabled, framework takes care of auto
-       * allocating memory on need basis. Desirable block size is set to 256MB
-       */
-      // 256MB - 64 bytes. See comment for the 32MB allocation.
-      this.MIN_BLOCK_SIZE = ((256 << 20) - 64);
+      // Later lazy blocks have a nominal target of 256 MiB minus 64 bytes.
+      this.MIN_BLOCK_SIZE = (256 << 20) - 64;
     } else {
       int minBlockSize = conf.getInt(
           TezRuntimeConfiguration.TEZ_RUNTIME_PIPELINED_SORTER_MIN_BLOCK_SIZE_IN_MB,
@@ -297,7 +293,7 @@ public final class PipelinedSorter {
     long availableMem = maxMemLimitBytes;
     int numBlocks = 0;
     while (availableMem > 0) {
-      int size = (int) Math.min(availableMem, computeBlockSize(availableMem, maxMemLimitBytes));
+      int size = computeBlockSize(availableMem, maxMemLimitBytes, numBlocks == 0);
       totalCapacity += computeBlockCapacity(size);
       availableMem -= size;
       numBlocks++;
@@ -353,8 +349,9 @@ public final class PipelinedSorter {
       return null;
     }
 
-    int size = computeBlockSize(currentAllocatableMemoryBytes, assignedMemoryMb << 20);
-    // Charge the nominal block size so trimming does not create a trailing block.
+    int size = computeBlockSize(currentAllocatableMemoryBytes, assignedMemoryMb << 20,
+        buffers.isEmpty());
+    // Consume the nominal budget independently of the fitted capacity.
     currentAllocatableMemoryBytes -= size;
     int capacity = computeBlockCapacity(size);
 
@@ -393,29 +390,16 @@ public final class PipelinedSorter {
   }
 
   private static int computeBlockCapacity(int size) {
-    int capacity = Math.min(size, JvmMemoryInfo.fitByteArrayToG1Regions(size));
+    int capacity = JvmMemoryInfo.fitByteArrayToG1Regions(size);
     return capacity - capacity % METASIZE;
   }
 
-  int computeBlockSize(long availableMem, long maxAllocatedMemory) {
-    int maxBlockSize = 0;
-    /**
-     * When lazy-allocation is enabled, framework takes care of auto allocating
-     * memory on need basis. In such cases, first buffer starts with 32 MB.
-     */
-    if (lazyAllocateMem) {
-      if (buffers == null || buffers.isEmpty()) {
-        // 32 MB - 64 bytes
-        // These buffers end up occupying 33554456 (32M + 24) bytes.
-        // On large JVMs (64G+), with G1GC - the region size maxes out at 32M.
-        // Without the -64, this structure would end up using 2 regions.
-        return ((32 << 20) - 64);
-      }
+  private int computeBlockSize(long availableMem, long maxAllocatedMemory, boolean firstBlock) {
+    if (lazyAllocateMem && firstBlock) {
+      return (int) Math.min(availableMem, (32 << 20) - 64);
     }
 
-    // Honor MIN_BLOCK_SIZE
-    maxBlockSize = Math.max(MIN_BLOCK_SIZE, maxBlockSize);
-
+    int maxBlockSize = MIN_BLOCK_SIZE;
     if (availableMem < maxBlockSize) {
       maxBlockSize = (int) availableMem;
     }
