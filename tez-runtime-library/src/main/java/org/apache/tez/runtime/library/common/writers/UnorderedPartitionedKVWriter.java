@@ -20,6 +20,7 @@ package org.apache.tez.runtime.library.common.writers;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.lang.management.ManagementFactory;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.IntBuffer;
@@ -47,6 +48,7 @@ import java.util.zip.Deflater;
 
 import com.google.common.collect.Lists;
 import com.google.protobuf.UnsafeByteOperations;
+import com.sun.management.HotSpotDiagnosticMXBean;
 import org.apache.hadoop.conf.Configuration;
 import org.apache.hadoop.fs.FSDataInputStream;
 import org.apache.hadoop.fs.FSDataOutputStream;
@@ -91,6 +93,7 @@ import org.apache.tez.runtime.library.output.UnorderedKVOutput;
 import org.apache.tez.runtime.library.partitioner.HashPartitioner;
 import org.apache.tez.runtime.library.shuffle.impl.ShuffleUserPayloads;
 import org.apache.tez.runtime.library.shuffle.impl.ShuffleUserPayloads.DataMovementEventPayloadProto;
+import org.apache.tez.util.FastByteComparisons;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -1987,6 +1990,7 @@ public class UnorderedPartitionedKVWriter extends KeyValuesWriterEdge {
   private static class WrappedBuffer {
 
     private static final int PARTITION_ABSENT_POSITION = -1;
+    private static final int G1_HEAP_REGION_SIZE = getG1HeapRegionSize();
 
     // FIFO pointers for each partition
     private final int[] partitionHeads;   // Points to the first record of a partition
@@ -2014,11 +2018,33 @@ public class UnorderedPartitionedKVWriter extends KeyValuesWriterEdge {
       Arrays.fill(this.recordsPerPartition, 0);
       Arrays.fill(this.sizePerPartition, 0L);
 
-      size = size - (size % INT_SIZE);
-      this.size = size;
-      this.buffer = new byte[size];
+      this.size = computeCapacity(size);
+      this.buffer = new byte[this.size];
       this.metaBuffer = ByteBuffer.wrap(buffer).order(ByteOrder.nativeOrder()).asIntBuffer();
-      this.availableSize = size;
+      this.availableSize = this.size;
+    }
+
+    private static int getG1HeapRegionSize() {
+      HotSpotDiagnosticMXBean vm = ManagementFactory.getPlatformMXBean(HotSpotDiagnosticMXBean.class);
+      return Boolean.parseBoolean(vm.getVMOption("UseG1GC").getValue())
+          ? Integer.parseInt(vm.getVMOption("G1HeapRegionSize").getValue()) : 0;
+    }
+
+    private static int computeCapacity(int size) {
+      long capacity = size;
+      if (G1_HEAP_REGION_SIZE > 0) {
+        int humongousThreshold = G1_HEAP_REGION_SIZE / 2;
+        int arrayOverhead = FastByteComparisons.BYTE_ARRAY_BASE_OFFSET;
+        if (size <= humongousThreshold) {
+          capacity = Math.min(size, humongousThreshold - arrayOverhead);
+        } else {
+          // Fit the array and its header into the regions covered by the size target.
+          long regionSpan = (long) Math.ceilDiv(size, G1_HEAP_REGION_SIZE) * G1_HEAP_REGION_SIZE;
+          capacity = regionSpan - arrayOverhead;
+        }
+      }
+      assert capacity <= Integer.MAX_VALUE;
+      return (int) (capacity - capacity % INT_SIZE);
     }
 
     void reset() {
