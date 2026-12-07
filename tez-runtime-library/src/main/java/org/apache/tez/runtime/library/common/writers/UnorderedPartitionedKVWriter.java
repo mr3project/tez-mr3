@@ -20,7 +20,6 @@ package org.apache.tez.runtime.library.common.writers;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.lang.management.ManagementFactory;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.IntBuffer;
@@ -48,7 +47,6 @@ import java.util.zip.Deflater;
 
 import com.google.common.collect.Lists;
 import com.google.protobuf.UnsafeByteOperations;
-import com.sun.management.HotSpotDiagnosticMXBean;
 import org.apache.hadoop.conf.Configuration;
 import org.apache.hadoop.fs.FSDataInputStream;
 import org.apache.hadoop.fs.FSDataOutputStream;
@@ -68,6 +66,7 @@ import org.apache.tez.common.counters.TaskCounter;
 import org.apache.tez.common.counters.TezCounter;
 import org.apache.tez.runtime.api.Event;
 import org.apache.tez.runtime.api.ExecutorServiceUserGroupInformation;
+import org.apache.tez.runtime.api.JvmMemoryInfo;
 import org.apache.tez.runtime.api.MultiByteArrayOutputStream;
 import org.apache.tez.runtime.api.TaskFailureType;
 import org.apache.tez.runtime.api.OutputContext;
@@ -1990,7 +1989,6 @@ public class UnorderedPartitionedKVWriter extends KeyValuesWriterEdge {
   private static class WrappedBuffer {
 
     private static final int PARTITION_ABSENT_POSITION = -1;
-    private static final int G1_HEAP_REGION_SIZE = getG1HeapRegionSize();
 
     // FIFO pointers for each partition
     private final int[] partitionHeads;   // Points to the first record of a partition
@@ -2024,22 +2022,17 @@ public class UnorderedPartitionedKVWriter extends KeyValuesWriterEdge {
       this.availableSize = this.size;
     }
 
-    private static int getG1HeapRegionSize() {
-      HotSpotDiagnosticMXBean vm = ManagementFactory.getPlatformMXBean(HotSpotDiagnosticMXBean.class);
-      return Boolean.parseBoolean(vm.getVMOption("UseG1GC").getValue())
-          ? Integer.parseInt(vm.getVMOption("G1HeapRegionSize").getValue()) : 0;
-    }
-
     private static int computeCapacity(int size) {
+      int regionSize = JvmMemoryInfo.getG1HeapRegionSize();
       long capacity = size;
-      if (G1_HEAP_REGION_SIZE > 0) {
-        int humongousThreshold = G1_HEAP_REGION_SIZE / 2;
+      if (regionSize > 0) {
+        int humongousThreshold = regionSize / 2;
         int arrayOverhead = FastByteComparisons.BYTE_ARRAY_BASE_OFFSET;
         if (size <= humongousThreshold) {
           capacity = Math.min(size, humongousThreshold - arrayOverhead);
         } else {
           // Fit the array and its header into the regions covered by the size target.
-          long regionSpan = (long) Math.ceilDiv(size, G1_HEAP_REGION_SIZE) * G1_HEAP_REGION_SIZE;
+          long regionSpan = (long) Math.ceilDiv(size, regionSize) * regionSize;
           capacity = regionSpan - arrayOverhead;
         }
       }
