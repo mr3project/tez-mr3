@@ -37,6 +37,7 @@ import org.apache.tez.common.Preconditions;
 import com.google.common.collect.Lists;
 
 import org.apache.hadoop.fs.FileSystem;
+import org.apache.tez.runtime.api.JvmMemoryInfo;
 import org.apache.tez.runtime.api.MultiByteArrayOutputStream;
 import org.apache.tez.runtime.library.api.IOInterruptedException;
 import org.slf4j.Logger;
@@ -292,19 +293,18 @@ public final class PipelinedSorter {
 
     // buffers and accounting
     final long maxMemLimitBytes = this.assignedMemoryMb << 20;
-    long totalCapacityWithoutMeta = 0;
+    long totalCapacity = 0;
     long availableMem = maxMemLimitBytes;
     int numBlocks = 0;
     while (availableMem > 0) {
-      long size = Math.min(availableMem, computeBlockSize(availableMem, maxMemLimitBytes));
-      int sizeWithoutMeta = (int) ((size) - (size % METASIZE));
-      totalCapacityWithoutMeta += sizeWithoutMeta;
+      int size = (int) Math.min(availableMem, computeBlockSize(availableMem, maxMemLimitBytes));
+      totalCapacity += computeBlockCapacity(size);
       availableMem -= size;
       numBlocks++;
     }
     this.currentAllocatableMemoryBytes = maxMemLimitBytes;
     this.maxNumberOfBlocks = numBlocks;
-    this.capacityBytes = totalCapacityWithoutMeta;
+    this.capacityBytes = totalCapacity;
 
     this.buffers = Lists.newArrayListWithCapacity(maxNumberOfBlocks);
     this.bufferUsage = Lists.newArrayListWithCapacity(maxNumberOfBlocks);
@@ -354,22 +354,23 @@ public final class PipelinedSorter {
     }
 
     int size = computeBlockSize(currentAllocatableMemoryBytes, assignedMemoryMb << 20);
+    // Charge the nominal block size so trimming does not create a trailing block.
     currentAllocatableMemoryBytes -= size;
-    int sizeWithoutMeta = (size) - (size % METASIZE);
+    int capacity = computeBlockCapacity(size);
 
     ByteBuffer space;
     if (useSoftReference) {
-      ByteBuffer bufferFromCache = outputContext.getSoftByteBuffer(sizeWithoutMeta);
+      ByteBuffer bufferFromCache = outputContext.getSoftByteBuffer(capacity);
       if (bufferFromCache != null) {
         bufferFromCache.clear();
         space = bufferFromCache;
-        LOG.info("Reusing ByteBuffer from soft cache: {} {}",sizeWithoutMeta, space.capacity());
+        LOG.info("Reusing ByteBuffer from soft cache: {} {}", capacity, space.capacity());
       } else {
-        LOG.info("Creating a new ByteBuffer: {}", sizeWithoutMeta);
-        space = ByteBuffer.allocate(sizeWithoutMeta);
+        LOG.info("Creating a new ByteBuffer: {}", capacity);
+        space = ByteBuffer.allocate(capacity);
       }
     } else {
-      space = ByteBuffer.allocate(sizeWithoutMeta);
+      space = ByteBuffer.allocate(capacity);
     }
 
     buffers.add(space);
@@ -389,6 +390,11 @@ public final class PipelinedSorter {
       LOG.debug(allocLog.toString());
     }
     return space;
+  }
+
+  private static int computeBlockCapacity(int size) {
+    int capacity = Math.min(size, JvmMemoryInfo.fitByteArrayToG1Regions(size));
+    return capacity - capacity % METASIZE;
   }
 
   int computeBlockSize(long availableMem, long maxAllocatedMemory) {
