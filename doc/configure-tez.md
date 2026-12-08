@@ -44,7 +44,7 @@ Below we describe the configuration keys for Tez runtime in MR3.
 |tez.runtime.io.sort.factor|100|Maximum number of streams to merge at a time while sorting output.|
 |tez.runtime.io.sort.mb|100|Amount of memory in MB for sorting output.|
 |tez.runtime.pipelined.sorter.min-block.size.in.mb|2000|Minimum size in MB of a block allocated by PipelinedSorter.|
-|tez.runtime.pipelined.sorter.use.soft.reference|false|**true**: use soft references for ByteBuffers allocated in PipelinedSorter. These soft references are reused across TaskAttempts running in the same ContainerWorker. **false**: do not use soft references.|
+|tez.runtime.pipelined.sorter.use.soft.reference|false|Enable reuse of PipelinedSorter ByteBuffers across tasks in the same ContainerWorker. Nominal block sizes round up to powers of two through 128 MiB and then to 128 MiB multiples within Java's array length limit.|
 |tez.runtime.pipelined.sorter.lazy-allocate.memory|false|**true**: allocate sorter memory progressively when needed. **false**: allocate all sorter memory during initialization.|
 |tez.runtime.pipelined.sorter.rle.threshold|0.1|Fraction used as the threshold for run-length encoding in PipelinedSorter.|
 |tez.runtime.unordered.partitioned.non.pipelined.num.buffers|4|Number of buffers for non-pipelined unordered partitioned output.|
