@@ -241,6 +241,11 @@ public interface TaskContext extends DecompressorPool, CompressorPool {
   // may return null
   public ByteBuffer getSoftByteBuffer(int capacity);
 
+  public void addSoftByteArray(byte[] buffer);
+
+  // may return null
+  public byte[] getSoftByteArray(int capacity);
+
   public String getJobUserName();
 
   public ExecutorServiceUserGroupInformation getExecutorServiceUgi();
