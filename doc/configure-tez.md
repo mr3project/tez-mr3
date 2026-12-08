@@ -49,6 +49,7 @@ Below we describe the configuration keys for Tez runtime in MR3.
 |tez.runtime.pipelined.sorter.rle.threshold|0.1|Fraction used as the threshold for run-length encoding in PipelinedSorter.|
 |tez.runtime.unordered.partitioned.non.pipelined.num.buffers|4|Number of buffers for non-pipelined unordered partitioned output.|
 |tez.runtime.unordered.output.buffer.size-mb|100|Size in MB of the buffer for unordered output when data is not written directly to disk.|
+|tez.runtime.unordered.writer.use.soft.reference|false|Enable the soft-reference cache for backing arrays in buffered pipelined unordered output. Arrays can be reused by tasks in the same ContainerWorker.|
 |tez.runtime.unordered.non.pipelined.spill.compress|false|**true**: compress spills from non-pipelined unordered output. **false**: do not compress these spills.|
 
 ## Input buffering, merging, and IFile

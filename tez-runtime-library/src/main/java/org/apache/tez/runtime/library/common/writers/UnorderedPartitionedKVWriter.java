@@ -173,6 +173,7 @@ public class UnorderedPartitionedKVWriter extends KeyValuesWriterEdge {
 
   // read this.conf
   private final boolean isPipelinedShuffle;   // isFinalMergeEnabled == !isPipelinedShuffle
+  private final boolean useSoftReference;
   private final long freeMemoryThreshold;
   private final boolean useFreeMemoryWriterOutput;  // use availableMemory as threshold
   private final int dataViaEventsMaxSize;
@@ -323,6 +324,9 @@ public class UnorderedPartitionedKVWriter extends KeyValuesWriterEdge {
     this.isPipelinedShuffle = this.conf.getBoolean(
         TezRuntimeConfiguration.TEZ_RUNTIME_PIPELINED_SHUFFLE_UNORDERED_ENABLED,
         TezRuntimeConfiguration.TEZ_RUNTIME_PIPELINED_SHUFFLE_ENABLED_DEFAULT);
+    this.useSoftReference = isPipelinedShuffle && conf.getBoolean(
+        TezRuntimeConfiguration.TEZ_RUNTIME_UNORDERED_WRITER_USE_SOFT_REFERENCE,
+        TezRuntimeConfiguration.TEZ_RUNTIME_UNORDERED_WRITER_USE_SOFT_REFERENCE_DEFAULT);
     this.freeMemoryThreshold = 1024L * 1024L * conf.getInt(
         TezRuntimeConfiguration.TEZ_RUNTIME_FREE_MEMORY_WRITER_OUTPUT_THRESHOLD_MB,
         TezRuntimeConfiguration.TEZ_RUNTIME_FREE_MEMORY_WRITER_OUTPUT_THRESHOLD_MB_DEFAULT);
@@ -1377,8 +1381,8 @@ public class UnorderedPartitionedKVWriter extends KeyValuesWriterEdge {
       }
 
       assert pendingSpillCount.get() == 0;
-      cleanup(true);
-      cleanupCurrentBuffer(true);
+      cleanup(useSoftReference);
+      cleanupCurrentBuffer(useSoftReference);
       return eventList;
     }
   }
@@ -2017,7 +2021,7 @@ public class UnorderedPartitionedKVWriter extends KeyValuesWriterEdge {
       Arrays.fill(this.sizePerPartition, 0L);
 
       this.size = computeCapacity(size);
-      byte[] cachedBuffer = isPipelinedShuffle ? outputContext.getSoftByteArray(this.size) : null;
+      byte[] cachedBuffer = useSoftReference ? outputContext.getSoftByteArray(this.size) : null;
       if (cachedBuffer == null) {
         this.buffer = new byte[this.size];
       } else {
