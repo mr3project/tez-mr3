@@ -1261,8 +1261,8 @@ public class UnorderedPartitionedKVWriter extends KeyValuesWriterEdge {
     if (writerState == WriterState.SPILL_FAILED) {
       LOG.error(destNameTrimmed + ": Error during spill, throwing");
       // Assuming close will be called on the same thread as the write
-      cleanup();
-      cleanupCurrentBuffer();
+      cleanup(false);
+      cleanupCurrentBuffer(false);
       throw new IOException("Exception during spill");
     }
 
@@ -1318,7 +1318,7 @@ public class UnorderedPartitionedKVWriter extends KeyValuesWriterEdge {
         eventList.add(generateDMEvent(false, -1, false,
             ShuffleUtils.getPathComponent(outputContext, compositeFetch), emptyPartitions));
 
-        cleanup();
+        cleanup(false);
         return eventList;
       } else {
         // Final merge enabled
@@ -1335,9 +1335,9 @@ public class UnorderedPartitionedKVWriter extends KeyValuesWriterEdge {
         eventList.add(generateVMEvent());
         eventList.add(generateDMEvent());
 
-        cleanup();
+        cleanup(false);
         filledBuffers.clear();
-        cleanupCurrentBuffer();
+        cleanupCurrentBuffer(false);
         return eventList;
       }
     }
@@ -1354,7 +1354,7 @@ public class UnorderedPartitionedKVWriter extends KeyValuesWriterEdge {
       } else {
         closeSinglePartitionPipelinedSpill(true);
       }
-      cleanup();
+      cleanup(false);
       return eventList;
     } else {
       // Update counters before generating the final pipelined VME.
@@ -1376,8 +1376,9 @@ public class UnorderedPartitionedKVWriter extends KeyValuesWriterEdge {
             sizePerPartition, numSpills.get() - 1, true);
       }
 
-      cleanup();
-      cleanupCurrentBuffer();
+      assert pendingSpillCount.get() == 0;
+      cleanup(true);
+      cleanupCurrentBuffer(true);
       return eventList;
     }
   }
@@ -1469,21 +1470,21 @@ public class UnorderedPartitionedKVWriter extends KeyValuesWriterEdge {
     return CompositeDataMovementEvent.create(0, numPartitions, payload);
   }
 
-  private void cleanupCurrentBuffer() {
+  private void cleanupCurrentBuffer(boolean recycle) {
     if (currentBuffer != null) {
-      currentBuffer.cleanup();
+      currentBuffer.cleanup(recycle);
       currentBuffer = null;
     }
   }
 
-  private void cleanup() {
+  private void cleanup(boolean recycle) {
     if (spillExecutor != null) {
       spillExecutor.shutdownNow();
     }
     if (buffers != null) {
       for (int i = 0; i < buffers.length; i++) {
         if (buffers[i] != null && buffers[i] != currentBuffer) {
-          buffers[i].cleanup();
+          buffers[i].cleanup(recycle);
           buffers[i] = null;
         }
       }
@@ -1985,7 +1986,7 @@ public class UnorderedPartitionedKVWriter extends KeyValuesWriterEdge {
     }
   }
 
-  private static class WrappedBuffer {
+  private class WrappedBuffer {
 
     private static final int PARTITION_ABSENT_POSITION = -1;
 
@@ -2016,7 +2017,15 @@ public class UnorderedPartitionedKVWriter extends KeyValuesWriterEdge {
       Arrays.fill(this.sizePerPartition, 0L);
 
       this.size = computeCapacity(size);
-      this.buffer = new byte[this.size];
+      byte[] cachedBuffer = isPipelinedShuffle ? outputContext.getSoftByteArray(this.size) : null;
+      if (cachedBuffer == null) {
+        this.buffer = new byte[this.size];
+      } else {
+        assert cachedBuffer.length == this.size;
+        // Direct writes expose the entire array, so clear data from its previous owner.
+        Arrays.fill(cachedBuffer, (byte) 0);
+        this.buffer = cachedBuffer;
+      }
       this.metaBuffer = ByteBuffer.wrap(buffer).order(ByteOrder.nativeOrder()).asIntBuffer();
       this.availableSize = this.size;
     }
@@ -2037,9 +2046,13 @@ public class UnorderedPartitionedKVWriter extends KeyValuesWriterEdge {
       full = false;
     }
 
-    void cleanup() {
+    void cleanup(boolean recycle) {
+      byte[] releasedBuffer = buffer;
       buffer = null;
       metaBuffer = null;
+      if (recycle) {
+        outputContext.addSoftByteArray(releasedBuffer);
+      }
     }
   }
 
