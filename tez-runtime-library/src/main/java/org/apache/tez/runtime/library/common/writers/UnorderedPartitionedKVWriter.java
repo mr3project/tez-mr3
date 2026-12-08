@@ -2035,7 +2035,15 @@ public class UnorderedPartitionedKVWriter extends KeyValuesWriterEdge {
       this.availableSize = this.size;
     }
 
-    private static int computeCapacity(int size) {
+    private int computeCapacity(int size) {
+      if (useSoftReference && size > 0) {
+        long powerOfTwo = Long.highestOneBit(size);
+        long roundedSize = size == powerOfTwo ? powerOfTwo : powerOfTwo * 2;
+        // Keep the original target when the next bucket is 2 GiB.
+        if (roundedSize <= Integer.MAX_VALUE) {
+          size = (int) roundedSize;
+        }
+      }
       int capacity = JvmMemoryInfo.fitByteArrayToG1Regions(size);
       return capacity - capacity % INT_SIZE;
     }
