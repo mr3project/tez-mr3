@@ -324,7 +324,7 @@ public class UnorderedPartitionedKVWriter extends KeyValuesWriterEdge {
     this.isPipelinedShuffle = this.conf.getBoolean(
         TezRuntimeConfiguration.TEZ_RUNTIME_PIPELINED_SHUFFLE_UNORDERED_ENABLED,
         TezRuntimeConfiguration.TEZ_RUNTIME_PIPELINED_SHUFFLE_ENABLED_DEFAULT);
-    this.useSoftReference = isPipelinedShuffle && conf.getBoolean(
+    this.useSoftReference = conf.getBoolean(
         TezRuntimeConfiguration.TEZ_RUNTIME_UNORDERED_WRITER_USE_SOFT_REFERENCE,
         TezRuntimeConfiguration.TEZ_RUNTIME_UNORDERED_WRITER_USE_SOFT_REFERENCE_DEFAULT);
     this.freeMemoryThreshold = 1024L * 1024L * conf.getInt(
@@ -1339,9 +1339,10 @@ public class UnorderedPartitionedKVWriter extends KeyValuesWriterEdge {
         eventList.add(generateVMEvent());
         eventList.add(generateDMEvent());
 
-        cleanup(false);
+        assert pendingSpillCount.get() == 0;
+        cleanup(useSoftReference);
         filledBuffers.clear();
-        cleanupCurrentBuffer(false);
+        cleanupCurrentBuffer(useSoftReference);
         return eventList;
       }
     }
