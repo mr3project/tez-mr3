@@ -2027,8 +2027,6 @@ public class UnorderedPartitionedKVWriter extends KeyValuesWriterEdge {
         this.buffer = new byte[this.size];
       } else {
         assert cachedBuffer.length == this.size;
-        // Direct writes expose the entire array, so clear data from its previous owner.
-        Arrays.fill(cachedBuffer, (byte) 0);
         this.buffer = cachedBuffer;
       }
       this.metaBuffer = ByteBuffer.wrap(buffer).order(ByteOrder.nativeOrder()).asIntBuffer();
