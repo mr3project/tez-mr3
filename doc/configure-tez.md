@@ -44,11 +44,12 @@ Below we describe the configuration keys for Tez runtime in MR3.
 |tez.runtime.io.sort.factor|100|Maximum number of streams to merge at a time while sorting output.|
 |tez.runtime.io.sort.mb|100|Amount of memory in MB for sorting output.|
 |tez.runtime.pipelined.sorter.min-block.size.in.mb|2000|Minimum size in MB of a block allocated by PipelinedSorter.|
-|tez.runtime.pipelined.sorter.use.soft.reference|false|**true**: use soft references for ByteBuffers allocated in PipelinedSorter. These soft references are reused across TaskAttempts running in the same ContainerWorker. **false**: do not use soft references.|
+|tez.runtime.pipelined.sorter.use.soft.reference|false|Enable reuse of PipelinedSorter ByteBuffers across tasks in the same ContainerWorker. Nominal block sizes round up to powers of two through 128 MiB and then to 128 MiB multiples within Java's array length limit.|
 |tez.runtime.pipelined.sorter.lazy-allocate.memory|false|**true**: allocate sorter memory progressively when needed. **false**: allocate all sorter memory during initialization.|
 |tez.runtime.pipelined.sorter.rle.threshold|0.1|Fraction used as the threshold for run-length encoding in PipelinedSorter.|
 |tez.runtime.unordered.partitioned.non.pipelined.num.buffers|4|Number of buffers for non-pipelined unordered partitioned output.|
 |tez.runtime.unordered.output.buffer.size-mb|100|Size in MB of the buffer for unordered output when data is not written directly to disk.|
+|tez.runtime.unordered.writer.use.soft.reference|false|Enable the soft-reference cache for backing arrays in buffered unordered output. The writer rounds array size targets up to powers of two within Java's array length limit so tasks in the same ContainerWorker can reuse arrays.|
 |tez.runtime.unordered.non.pipelined.spill.compress|false|**true**: compress spills from non-pipelined unordered output. **false**: do not compress these spills.|
 
 ## Input buffering, merging, and IFile

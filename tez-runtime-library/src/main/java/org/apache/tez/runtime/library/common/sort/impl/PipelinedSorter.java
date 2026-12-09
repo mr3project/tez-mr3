@@ -121,6 +121,7 @@ public final class PipelinedSorter {
   private static final int VALLEN = 3;           // val len in acct
   private static final int NMETA = 4;            // num meta ints
   private static final int METASIZE = NMETA * 4; // size in bytes
+  private static final int CACHED_BLOCK_SIZE_INCREMENT = 128 << 20;
 
   // Assume: ByteOrder.nativeOrder() == ByteOrder.LITTLE_ENDIAN
   // This is checked in the static block of FastByteComparisons, so no need to check here again.
@@ -386,7 +387,21 @@ public final class PipelinedSorter {
     return space;
   }
 
-  private static int computeBlockCapacity(int size) {
+  private int computeBlockCapacity(int size) {
+    if (useSoftReference && size > 0) {
+      long roundedSize;
+      if (size <= CACHED_BLOCK_SIZE_INCREMENT) {
+        int powerOfTwo = Integer.highestOneBit(size);
+        roundedSize = size == powerOfTwo ? powerOfTwo : powerOfTwo * 2;
+      } else {
+        roundedSize = Math.ceilDiv((long) size, CACHED_BLOCK_SIZE_INCREMENT)
+            * CACHED_BLOCK_SIZE_INCREMENT;
+      }
+      // Keep the original target when the next bucket is 2 GiB.
+      if (roundedSize <= Integer.MAX_VALUE) {
+        size = (int) roundedSize;
+      }
+    }
     int capacity = JvmMemoryInfo.fitByteArrayToG1Regions(size);
     return capacity - capacity % METASIZE;
   }

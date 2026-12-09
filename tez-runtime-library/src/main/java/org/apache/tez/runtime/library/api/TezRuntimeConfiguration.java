@@ -168,6 +168,11 @@ public class TezRuntimeConfiguration {
       TEZ_RUNTIME_PREFIX + "unordered.output.buffer.size-mb";
   public static final int TEZ_RUNTIME_UNORDERED_OUTPUT_BUFFER_SIZE_MB_DEFAULT = 100;
 
+  @ConfigurationProperty(type = "boolean")
+  public static final String TEZ_RUNTIME_UNORDERED_WRITER_USE_SOFT_REFERENCE =
+      TEZ_RUNTIME_PREFIX + "unordered.writer.use.soft.reference";
+  public static final boolean TEZ_RUNTIME_UNORDERED_WRITER_USE_SOFT_REFERENCE_DEFAULT = false;
+
   /**
    * Report partition statistics (e.g better scheduling in ShuffleVertexManager). TEZ-2496
    * {@link org.apache.tez.runtime.library.api.TezRuntimeConfiguration.ReportPartitionStats}
@@ -403,6 +408,7 @@ public class TezRuntimeConfiguration {
     tezRuntimeKeys.add(TEZ_RUNTIME_PIPELINED_SORTER_RLE_THRESHOLD_FRACTION);
     tezRuntimeKeys.add(TEZ_RUNTIME_UNORDERED_PARTITIONED_NON_PIPELINED_NUM_BUFFERS);
     tezRuntimeKeys.add(TEZ_RUNTIME_UNORDERED_OUTPUT_BUFFER_SIZE_MB);
+    tezRuntimeKeys.add(TEZ_RUNTIME_UNORDERED_WRITER_USE_SOFT_REFERENCE);
     tezRuntimeKeys.add(TEZ_RUNTIME_REPORT_PARTITION_STATS);
     tezRuntimeKeys.add(TEZ_RUNTIME_PARTITIONER_CLASS);
     tezRuntimeKeys.add(TEZ_RUNTIME_SHUFFLE_PARALLEL_COPIES);
