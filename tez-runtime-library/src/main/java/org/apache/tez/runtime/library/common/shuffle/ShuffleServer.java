@@ -737,8 +737,14 @@ public class ShuffleServer implements FetcherCallback {
     throws IOException {
     ShuffleClient<?> shuffleClient = shuffleClients.get(shuffleClientId);
     if (shuffleClient == null) {
-      LOG.warn("ShuffleClient {} already unregistered, ignoring fetchSucceeded(): {}",
+      LOG.warn("ShuffleClient {} already unregistered, discarding late fetch result: {}",
           shuffleClientId, srcAttemptIdentifier);
+      try {
+        fetchedInput.abort();
+      } catch (IOException e) {
+        LOG.warn("Failed to abort late fetch result for ShuffleClient {} and input {}",
+            shuffleClientId, srcAttemptIdentifier, e);
+      }
     } else {
       if (shuffleClient instanceof ShuffleManager) {
         ShuffleManager sc = (ShuffleManager)shuffleClient;
