@@ -523,31 +523,40 @@ public class FetcherUnordered extends Fetcher<FetchedInput> {
         : null;
 
     if (memoryFetchedInput != null) {
-      InputStream inputStream;
-      if (inputFilePath != null) {
-        FSDataInputStream dataInputStream = fetcherConfigCommon.localFs.open(inputFilePath);
-        dataInputStream.seek(indexRecord.getStartOffset());
-        inputStream = new BoundedInputStream(dataInputStream, indexRecord.getPartLength());
-      } else {
-        org.apache.tez.runtime.api.MultiByteArrayOutputStream byteArrayOutput =
-            taskContext.getConcurrentByteCache().get(pathComponent);
-        if (byteArrayOutput == null) {
-          throw new IOException("Cannot directly fetch unordered shuffle input " + srcAttemptId
-              + " because concurrent byte-cache entry " + pathComponent + " is missing");
-        }
-        inputStream = byteArrayOutput.createInputStreamFrom(
-            indexRecord.getStartOffset(), indexRecord.getPartLength());
-      }
+      boolean completed = false;
       try {
-        // (int) indexRecord.getRawLength(), (int) indexRecord.getPartLength() are safe because of memoryFetchedInput
-        ShuffleUtils.shuffleToMemory(memoryFetchedInput.getBytes(),
-            inputStream, (int) indexRecord.getRawLength(), (int) indexRecord.getPartLength(), codec,
-            fetcherConfig.ifileReadAhead, fetcherConfig.ifileReadAheadLength,
-            memoryFetchedInput.getInputAttemptIdentifier(), taskContext, true);
+        try (FSDataInputStream dataInputStream =
+               inputFilePath == null ? null : fetcherConfigCommon.localFs.open(inputFilePath)) {
+          InputStream inputStream;
+          if (dataInputStream != null) {
+            dataInputStream.seek(indexRecord.getStartOffset());
+            BoundedInputStream boundedInputStream =
+                new BoundedInputStream(dataInputStream, indexRecord.getPartLength());
+            boundedInputStream.setPropagateClose(false);
+            inputStream = boundedInputStream;
+          } else {
+            org.apache.tez.runtime.api.MultiByteArrayOutputStream byteArrayOutput =
+                taskContext.getConcurrentByteCache().get(pathComponent);
+            if (byteArrayOutput == null) {
+              throw new IOException("Cannot directly fetch unordered shuffle input " + srcAttemptId
+                  + " because concurrent byte-cache entry " + pathComponent + " is missing");
+            }
+            inputStream = byteArrayOutput.createInputStreamFrom(
+                indexRecord.getStartOffset(), indexRecord.getPartLength());
+          }
+          try (inputStream) {
+            ShuffleUtils.shuffleToMemory(memoryFetchedInput.getBytes(),
+                inputStream, (int) indexRecord.getRawLength(), (int) indexRecord.getPartLength(), codec,
+                fetcherConfig.ifileReadAhead, fetcherConfig.ifileReadAheadLength,
+                memoryFetchedInput.getInputAttemptIdentifier(), taskContext, true);
+          }
+        }
+        completed = true;
         return memoryFetchedInput;
-      } catch (IOException | RuntimeException e) {
-        memoryFetchedInput.abort();
-        throw e;
+      } finally {
+        if (!completed) {
+          memoryFetchedInput.abort();
+        }
       }
     }
 
