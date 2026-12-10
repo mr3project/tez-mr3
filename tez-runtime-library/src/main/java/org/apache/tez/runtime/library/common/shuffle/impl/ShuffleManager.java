@@ -76,7 +76,7 @@ public class ShuffleManager extends ShuffleClient<FetchedInput> {
   // FetchedInput is not thread-safe, but automatically guarded:
   //   - create FetchedInput before calling completedInputs.add() in ShuffleInputEventHandler/Fetcher threads
   //   - consume FetcherInput after calling completedInputs.take() in UnorderedKVReader.next() thread
-  //   - after calling completedInputs.add(), ShuffleInputEventHandler/Fetcher threads never update FetchedInput
+  //   - after completedInputs.add(), only the thread that removes the entry may free the FetchedInput
   // endOfInputMarker is added at the end as End of Input message
   // Except for endOfInputMarker, all FetchedInputs are in State.COMMITTED.
   private final BlockingQueue<FetchedInput> completedInputs;
@@ -348,7 +348,15 @@ public class ShuffleManager extends ShuffleClient<FetchedInput> {
       // and call fetchedInput.free() right away, thus throwing NullPointerException
       totalSizeOfCompletedInputs.addAndGet(fetchedInput.getSize());
       completedInputs.add(fetchedInput);
-      // now UnorderedKVReader can consume fetchedInput safely
+      if (fetchedInput.getType() == Type.MEMORY && isShutdown.get()) {
+        // The drain may have missed this enqueue. Removing the entry gives us ownership.
+        if (completedInputs.remove(fetchedInput)) {
+          MemoryFetchedInput memoryFetchedInput = (MemoryFetchedInput)fetchedInput;
+          totalSizeOfCompletedInputs.addAndGet(-memoryFetchedInput.getSize());
+          memoryFetchedInput.free();
+        }
+        return;
+      }
     }
     if (!inputReadyNotificationSent.getAndSet(true)) {
       // TODO Should eventually be controlled by Inputs which are processing the data.
@@ -427,12 +435,23 @@ public class ShuffleManager extends ShuffleClient<FetchedInput> {
   public void shutdown() {
     shufflePhaseTime.setValue(System.currentTimeMillis() - startTime);
 
-    // TODO: need to cleanup all FetchedInput (DiskFetchedInput, LocalDiskFetchedInput), lockFile
-    // As of now relying on job cleanup (when all directories would be cleared)
+    if (isShutdown.getAndSet(true)) {
+      return;
+    }
 
-    if (!isShutdown.getAndSet(true)) {
+    try {
       LOG.info("Shutting down pending fetchers: ShuffleManager {}", shuffleClientId);
       shuffleServer.unregister(shuffleClientId);
+    } finally {
+      // Release unread memory inputs. Disk files follow the DAG cleanup policy.
+      FetchedInput fetchedInput;
+      while ((fetchedInput = completedInputs.poll()) != null) {
+        totalSizeOfCompletedInputs.addAndGet(-fetchedInput.getSize());
+        if (fetchedInput.getType() == Type.MEMORY) {
+          MemoryFetchedInput memoryFetchedInput = (MemoryFetchedInput)fetchedInput;
+          memoryFetchedInput.free();
+        }
+      }
     }
   }
 
