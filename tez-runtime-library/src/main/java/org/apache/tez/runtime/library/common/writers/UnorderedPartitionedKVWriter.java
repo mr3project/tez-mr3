@@ -37,7 +37,6 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.Semaphore;
-import java.util.concurrent.SynchronousQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -437,15 +436,15 @@ public class UnorderedPartitionedKVWriter extends KeyValuesWriterEdge {
     int maxThreads = Math.max(2, numBuffers/2);
     ExecutorService executor = new ThreadPoolExecutor(1, maxThreads,
         60L, TimeUnit.SECONDS,
-        new SynchronousQueue<Runnable>(),
+        new LinkedBlockingQueue<Runnable>(),
         new ThreadFactoryBuilder()
             .setDaemon(true)
             .setNameFormat("UnorderedOutSpiller {" + outputContext.getUniqueIdentifierForOutputFiles() + "} #%d")
             .build()
     );
-    // to restrict submission of more tasks than threads (e.g numBuffers > numThreads)
-    // This is maxThreads - 1, to avoid race between callback thread releasing semaphore and the
-    // thread calling tryAcquire.
+
+    // A spill callback releases its permit before its thread returns to the pool.
+    // The queue absorbs this race, while the semaphore bounds outstanding spills.
     this.spillInfoList = Collections.synchronizedList(new ArrayList<SpillInfo>());
     this.availableSlots = new Semaphore(maxThreads - 1, true);
     this.spillExecutor = MoreExecutors.listeningDecorator(executor);
