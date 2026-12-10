@@ -74,6 +74,10 @@ public class MergeManager implements FetchedInputAllocatorOrderedGrouped {
   
   private final TezTaskOutputFiles mapOutputFile;
 
+  // inMemoryMergedMapOutputs, inMemoryMapOutputs, and onDiskMapOutputs should be guarded with:
+  //   synchronized (this)
+  // Cf. In MergeManager.merge(), synchronized (manager) == synchronized (this)
+
   final Set<MapOutput> inMemoryMergedMapOutputs =
     new TreeSet<MapOutput>(new MapOutput.MapOutputComparator());
   private final IntermediateMemoryToMemoryMerger memToMemMerger;
@@ -536,7 +540,8 @@ public class MergeManager implements FetchedInputAllocatorOrderedGrouped {
     }
 
     // This should likely run a Combiner.
-    if (memToMemMerger != null && !memToMemMerger.isInProgress() &&
+    if (memToMemMerger != null &&
+        !memToMemMerger.isInProgress() &&
         inMemoryMapOutputs.size() >= memToMemMergeOutputsThreshold) {
       memToMemMerger.startMerge(inMemoryMapOutputs);
     }
@@ -623,12 +628,16 @@ public class MergeManager implements FetchedInputAllocatorOrderedGrouped {
       inMemoryMerger.close();
       onDiskMerger.close();
 
-      List<MapOutput> memory = new ArrayList<MapOutput>(inMemoryMergedMapOutputs);
-      inMemoryMergedMapOutputs.clear();
-      memory.addAll(inMemoryMapOutputs);
-      inMemoryMapOutputs.clear();
-      List<FileChunk> disk = new ArrayList<FileChunk>(onDiskMapOutputs);
-      onDiskMapOutputs.clear();
+      List<MapOutput> memory;
+      List<FileChunk> disk;
+      synchronized (this) {
+        memory = new ArrayList<>(inMemoryMergedMapOutputs);
+        memory.addAll(inMemoryMapOutputs);
+        disk = new ArrayList<>(onDiskMapOutputs);
+        inMemoryMergedMapOutputs.clear();
+        inMemoryMapOutputs.clear();
+        onDiskMapOutputs.clear();
+      }
 
       if (isDebugEnabled) {
         if (statsInMemTotal.count > 0) {
@@ -650,6 +659,12 @@ public class MergeManager implements FetchedInputAllocatorOrderedGrouped {
           Thread.currentThread().interrupt(); //reset interrupt status
           throw e;
         }
+      }
+
+      for (MapOutput output : memory) {
+        releaseCommittedMemory(
+            output.getSizeForMergeMemoryAccounting(), output.getUsedMemoryForMergeManager());
+        output.closeInputStream();
       }
     }
     return null;

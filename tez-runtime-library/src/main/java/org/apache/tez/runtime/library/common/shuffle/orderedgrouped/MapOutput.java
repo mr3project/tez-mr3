@@ -140,6 +140,9 @@ public abstract class MapOutput implements ShuffleInput {
     return null;
   }
 
+  void closeInputStream() {
+  }
+
   public InputAttemptIdentifier getAttemptIdentifier() {
     return this.attemptIdentifier;
   }
@@ -408,13 +411,23 @@ public abstract class MapOutput implements ShuffleInput {
     public void abort() {
       if (inputStream != null) {
         try {
+          closeInputStream();
+        } finally {
+          // ConcurrentByteCache manages the stream's memory independently.
+          callback.unreserve(0L);
+        }
+      }
+    }
+
+    @Override
+    void closeInputStream() {
+      if (inputStream != null) {
+        try {
           inputStream.close();
         } catch (IOException ioe) {
           LOG.info("Failure to close input stream for {}", this, ioe);
         } finally {
           inputStream = null;
-          // pass 0L because MultiByteArrayOutputStream for inputStream is managed independently in ConcurrentByteCache
-          callback.unreserve(0L);
         }
       }
     }
