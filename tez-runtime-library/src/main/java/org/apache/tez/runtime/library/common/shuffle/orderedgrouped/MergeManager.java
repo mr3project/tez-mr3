@@ -492,11 +492,12 @@ public class MergeManager implements FetchedInputAllocatorOrderedGrouped {
   // InMemoryMapOutput must call unreserve(), either
   //   directly from InMemoryOutput.abort() or
   //   indirectly via releaseCommittedMemory() after closeInMemoryFile() is called from InMemoryMapOutput.commit().
-  private synchronized MapOutput unconditionalReserve(
+  private MapOutput unconditionalReserve(
       InputAttemptIdentifier srcAttemptIdentifier,
       long usedMemoryForMergeManager,
       long requestedSize,
       boolean primaryMapOutput) {
+    assert Thread.holdsLock(this);
     // createMemoryMapOutput() may throw OOM, so increase usedMemory only if successful
     MapOutput result = MapOutput.createMemoryMapOutput(
         srcAttemptIdentifier, this, usedMemoryForMergeManager, requestedSize, primaryMapOutput);
@@ -535,12 +536,9 @@ public class MergeManager implements FetchedInputAllocatorOrderedGrouped {
     }
 
     // This should likely run a Combiner.
-    if (memToMemMerger != null) {
-      synchronized (memToMemMerger) {
-        if (!memToMemMerger.isInProgress() && inMemoryMapOutputs.size() >= memToMemMergeOutputsThreshold) {
-          memToMemMerger.startMerge(inMemoryMapOutputs);
-        }
-      }
+    if (memToMemMerger != null && !memToMemMerger.isInProgress() &&
+        inMemoryMapOutputs.size() >= memToMemMergeOutputsThreshold) {
+      memToMemMerger.startMerge(inMemoryMapOutputs);
     }
   }
 
@@ -556,14 +554,13 @@ public class MergeManager implements FetchedInputAllocatorOrderedGrouped {
   }
 
   private void startMemToDiskMerge() {
-    synchronized (inMemoryMerger) {
-      if (!inMemoryMerger.isInProgress()) {
-        LOG.info("{}: Starting inMemoryMerger's merge since commitMemory={} > mergeThreshold={}. Current usedMemory={}",
-            inputContext.getSourceVertexName(), this.commitMemory, mergeThreshold, this.usedMemory);
-        inMemoryMapOutputs.addAll(inMemoryMergedMapOutputs);
-        inMemoryMergedMapOutputs.clear();
-        inMemoryMerger.startMerge(inMemoryMapOutputs);
-      }
+    assert Thread.holdsLock(this);
+    if (!inMemoryMerger.isInProgress()) {
+      LOG.info("{}: Starting inMemoryMerger's merge since commitMemory={} > mergeThreshold={}. Current usedMemory={}",
+          inputContext.getSourceVertexName(), this.commitMemory, mergeThreshold, this.usedMemory);
+      inMemoryMapOutputs.addAll(inMemoryMergedMapOutputs);
+      inMemoryMergedMapOutputs.clear();
+      inMemoryMerger.startMerge(inMemoryMapOutputs);
     }
   }
   
@@ -604,11 +601,9 @@ public class MergeManager implements FetchedInputAllocatorOrderedGrouped {
     onDiskMapOutputs.add(file);
     logCloseOnDiskFile(file);
 
-    synchronized (onDiskMerger) {
-      if (!onDiskMerger.isInProgress() &&
-          onDiskMapOutputs.size() >= (2 * ioSortFactor - 1)) {
-        onDiskMerger.startMerge(onDiskMapOutputs);
-      }
+    if (!onDiskMerger.isInProgress() &&
+        onDiskMapOutputs.size() >= (2 * ioSortFactor - 1)) {
+      onDiskMerger.startMerge(onDiskMapOutputs);
     }
   }
 

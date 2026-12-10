@@ -62,7 +62,7 @@ abstract class MergeThread<T> extends Thread {
     this.shuffleSchedulerThread = shuffleSchedulerThread;
   }
 
-  // always called inside synchronized (Merger) {}
+  // Callers hold the MergeManager monitor when checking whether to start a merge.
   public boolean isInProgress() {
     return inProgress;
   }
