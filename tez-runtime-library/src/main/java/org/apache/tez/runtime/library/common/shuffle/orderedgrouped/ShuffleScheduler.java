@@ -154,7 +154,10 @@ public class ShuffleScheduler extends ShuffleClient<MapOutput> {
         // consider commitAndRegister only
         if (output != null) {
           if (commitAndRegister) {
-            output.commit();
+            if (!mergeManager.tryCommitFetchedOutput(output)) {
+              output.abort();
+              return;
+            }
             updateStats = true;
           } else {
             LOG.warn("Duplicate fetch of ordered input for {} ({} remaining): {}",

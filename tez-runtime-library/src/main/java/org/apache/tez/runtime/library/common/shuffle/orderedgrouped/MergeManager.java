@@ -55,7 +55,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -76,7 +75,7 @@ public class MergeManager implements FetchedInputAllocatorOrderedGrouped {
 
   // inMemoryMergedMapOutputs, inMemoryMapOutputs, and onDiskMapOutputs should be guarded with:
   //   synchronized (this)
-  // Cf. In MergeManager.merge(), synchronized (manager) == synchronized (this)
+  // In IntermediateMemoryToMemoryMerger.merge(), manager is MergeManager.this.
 
   final Set<MapOutput> inMemoryMergedMapOutputs =
     new TreeSet<MapOutput>(new MapOutput.MapOutputComparator());
@@ -123,7 +122,8 @@ public class MergeManager implements FetchedInputAllocatorOrderedGrouped {
 
   private final int ioSortFactor;
 
-  private final AtomicBoolean isShutdown = new AtomicBoolean(false);
+  // Guarded by the MergeManager monitor.
+  private boolean isShutdown;
 
   private final long maxSingleShuffleLimit;
   private final int memToMemMergeOutputsThreshold;
@@ -528,6 +528,15 @@ public class MergeManager implements FetchedInputAllocatorOrderedGrouped {
     unreserve(usedMemoryForMergeManager);
   }
 
+  // Serialize fetched-output commits with the transition to closing.
+  synchronized boolean tryCommitFetchedOutput(MapOutput output) throws IOException {
+    if (isShutdown) {
+      return false;
+    }
+    output.commit();
+    return true;
+  }
+
   @Override
   public synchronized void closeInMemoryFile(MapOutput mapOutput) { 
     inMemoryMapOutputs.add(mapOutput);
@@ -620,7 +629,12 @@ public class MergeManager implements FetchedInputAllocatorOrderedGrouped {
   }
 
   public TezRawKeyValueIterator close(boolean tryFinalMerge) throws Throwable {
-    if (!isShutdown.getAndSet(true)) {
+    boolean shouldClose;
+    synchronized (this) {
+      shouldClose = !isShutdown;
+      isShutdown = true;
+    }
+    if (shouldClose) {
       // Wait for on-going merges to complete
       if (memToMemMerger != null) {
         memToMemMerger.close();
@@ -668,10 +682,6 @@ public class MergeManager implements FetchedInputAllocatorOrderedGrouped {
       }
     }
     return null;
-  }
-
-  public boolean isShutdown() {
-    return isShutdown.get();
   }
 
   /**
